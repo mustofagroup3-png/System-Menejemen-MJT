@@ -7810,25 +7810,25 @@ END $$;`;
         return '<div class="rounded-2xl p-4 sm:p-5 border ' + (isDone ? 'bg-emerald-950/35 border-emerald-500/40' : 'bg-slate-900/90 border-slate-700/80') + ' flex flex-col justify-between gap-3 shadow-lg">' +
           '<div class="space-y-2">' +
             '<div class="flex items-center justify-between gap-2">' +
-              '<span class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-600 font-mono text-sm font-black tracking-wide text-amber-300">' + escapeHtml(w.woNo) + '</span>' +
-              '<span class="px-3 py-1 rounded-full text-xs font-extrabold ' + (isDone ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-sky-500/20 text-sky-300 border border-sky-500/40') + '">' + (isDone ? 'SELESAI / SIAP KIRIM' : 'PROSES WORKSHOP') + '</span>' +
+              '<span class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-600 font-mono text-base sm:text-lg lg:text-xl font-black tracking-wide text-amber-300">' + escapeHtml(w.woNo) + '</span>' +
+              '<span class="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-extrabold ' + (isDone ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-sky-500/20 text-sky-300 border border-sky-500/40') + '">' + (isDone ? 'SELESAI / SIAP KIRIM' : 'PROSES WORKSHOP') + '</span>' +
             '</div>' +
             '<div>' +
-              '<div class="text-base sm:text-lg font-black text-white leading-snug">' + escapeHtml(w.customerName) + '</div>' +
-              '<div class="text-xs sm:text-sm font-semibold text-slate-300 mt-0.5">' + escapeHtml(w.unitSpec) + '</div>' +
+              '<div class="text-xl sm:text-2xl lg:text-3xl font-black text-white leading-snug">' + escapeHtml(w.customerName) + '</div>' +
+              '<div class="text-sm sm:text-base lg:text-lg font-semibold text-slate-200 mt-1">' + escapeHtml(w.unitSpec) + '</div>' +
             '</div>' +
           '</div>' +
           '<div class="space-y-2 pt-2 border-t border-slate-800">' +
-            '<div class="flex items-center justify-between gap-2 text-xs">' +
+            '<div class="flex items-center justify-between gap-2 text-sm sm:text-base lg:text-lg">' +
               '<span class="font-bold ' + (isDone ? 'text-emerald-300' : 'text-amber-300') + '">' + escapeHtml(stepName) + '</span>' +
-              '<span class="font-black text-white text-sm">' + pct + '%</span>' +
+              '<span class="font-black text-white text-lg sm:text-2xl">' + pct + '%</span>' +
             '</div>' +
-            '<div class="h-3 rounded-full bg-slate-800 overflow-hidden">' +
+            '<div class="h-4 sm:h-5 rounded-full bg-slate-800 overflow-hidden">' +
               '<div class="h-full rounded-full transition-all duration-500 ' + (isDone ? 'bg-emerald-500' : 'bg-gradient-to-r from-amber-500 to-emerald-400') + '" style="width:' + pct + '%"></div>' +
             '</div>' +
-            '<div class="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">' +
+            '<div class="flex items-center justify-between text-xs sm:text-sm lg:text-base text-slate-300 pt-1">' +
               '<span>Masuk: ' + escapeHtml(w.dateIn) + ' &bull; PIC: ' + escapeHtml(w.salesName || "-") + '</span>' +
-              (!isDone ? '<button type="button" onclick="advanceWorkOrderStep(\'' + escapeHtml(w.id) + '\')" class="px-2.5 py-1 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-white font-extrabold text-[11px] cursor-pointer">+1 Tahap</button>' : '') +
+              (!isDone ? '<button type="button" onclick="advanceWorkOrderStep(\'' + escapeHtml(w.id) + '\')" class="px-3.5 py-1.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm cursor-pointer">+1 Tahap</button>' : '') +
             '</div>' +
           '</div>' +
         '</div>';
@@ -7836,38 +7836,41 @@ END $$;`;
 
       const prAndFieldHtml = []
         .concat(pendingPrs.slice(0, 4).map(function (pr) {
-          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs">' +
+          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-sm sm:text-base">' +
             '<div><span class="font-mono font-bold text-amber-300">' + escapeHtml(pr.prNo) + '</span> <span class="font-bold text-white">' + escapeHtml(pr.itemName) + '</span> <span class="text-slate-400">(' + formatQtyDecimal(pr.qty) + ' ' + escapeHtml(pr.unit) + ')</span></div>' +
-            '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-extrabold shrink-0">Menunggu PR</span>' +
+            '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-xs sm:text-sm font-extrabold shrink-0">Menunggu PR</span>' +
           '</div>';
         }))
         .concat(activeField.slice(0, 4).map(function (f) {
-          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-sky-500/10 border border-sky-500/30 px-3 py-2 text-xs">' +
+          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-sky-500/10 border border-sky-500/30 px-4 py-3 text-sm sm:text-base">' +
             '<div><span class="font-bold text-sky-300">' + escapeHtml(f.technician) + '</span> &rarr; <span class="text-white font-semibold">' + escapeHtml(f.location) + '</span> <span class="text-slate-400">(' + escapeHtml(f.assetName) + ')</span></div>' +
-            '<span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-extrabold shrink-0">Tugas Luar</span>' +
+            '<span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 text-xs sm:text-sm font-extrabold shrink-0">Tugas Luar</span>' +
           '</div>';
         }))
         .concat(activeLoans.slice(0, 3).map(function (l) {
-          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-slate-800/80 border border-slate-700 px-3 py-2 text-xs">' +
+          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-slate-800/80 border border-slate-700 px-4 py-3 text-sm sm:text-base">' +
             '<div><span class="font-mono text-emerald-300 font-bold">' + escapeHtml(l.assetCode) + '</span> <span class="text-white">' + escapeHtml(l.assetName) + '</span> &bull; <span class="text-slate-300">' + escapeHtml(l.borrower) + '</span></div>' +
-            '<span class="px-2 py-0.5 rounded bg-slate-700 text-slate-200 text-[10px] font-bold shrink-0">Dipinjam</span>' +
+            '<span class="px-2 py-0.5 rounded bg-slate-700 text-slate-200 text-xs sm:text-sm font-bold shrink-0">Dipinjam</span>' +
           '</div>';
         })).join("");
 
       const stockAndTripHtml = []
         .concat(lowStockMats.slice(0, 4).map(function (m) {
-          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs">' +
+          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-sm sm:text-base">' +
             '<div><span class="font-mono font-bold text-rose-300">' + escapeHtml(m.code) + '</span> <span class="font-bold text-white">' + escapeHtml(m.name) + '</span> <span class="text-slate-400">[' + escapeHtml(m.size || "-") + ']</span></div>' +
             '<span class="font-extrabold text-rose-300 shrink-0">Sisa: ' + formatQtyDecimal(m.stock) + ' ' + escapeHtml(m.unit) + '</span>' +
           '</div>';
         }))
         .concat(recentTrips.map(function (t) {
-          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-slate-800/80 border border-slate-700 px-3 py-2 text-xs">' +
+          return '<div class="flex items-center justify-between gap-2 rounded-xl bg-slate-800/80 border border-slate-700 px-4 py-3 text-sm sm:text-base">' +
             '<div><span class="font-mono font-bold text-emerald-300">' + escapeHtml(t.sjNo) + '</span> <span class="font-bold text-white">' + escapeHtml(t.customerName) + '</span> <span class="text-slate-400">(' + escapeHtml(t.vehicleLabel) + ')</span></div>' +
-            '<span class="text-[10px] text-slate-400 shrink-0">' + escapeHtml(t.date) + '</span>' +
+            '<span class="text-xs sm:text-sm text-slate-300 shrink-0">' + escapeHtml(t.date) + '</span>' +
           '</div>';
         })).join("");
 
+      const monitorMarqueeBase = String((state.brand && state.brand.marqueeText) || (state.brand && state.brand.name) || "CV. Mustofa Jaya Teknik").trim();
+      const monitorMarqueeFull = monitorMarqueeBase + "  •  WO Aktif: " + activeWos.length + " Unit  •  Siap Kirim: " + doneWos.length + " Unit  •  PR Menunggu: " + pendingPrs.length + " Item  •  Tugas Luar/Pinjam Alat: " + (activeField.length + activeLoans.length) + " Aktif  •  Stok Kritis: " + lowStockMats.length + " Item";
+      const monitorMarqueeEsc = escapeHtml(monitorMarqueeFull);
       const containerCls = isTvMonitorFullscreen
         ? "fixed inset-0 z-40 bg-[#070b10] text-white p-5 sm:p-8 overflow-y-auto space-y-6"
         : "rounded-3xl bg-[#090d12] text-white p-5 sm:p-7 border border-slate-800 shadow-xl space-y-6";
@@ -7875,56 +7878,66 @@ END $$;`;
       return '<div class="' + containerCls + '">' +
         '<div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-slate-800 pb-4">' +
           '<div class="flex items-center gap-3.5">' +
-            renderBrandLogo("w-10 h-10 shrink-0") +
+            renderBrandLogo("w-14 h-14 shrink-0") +
             '<div>' +
               '<div class="flex flex-wrap items-center gap-2">' +
-                '<h2 class="text-lg sm:text-2xl font-black tracking-tight text-white">MONITOR KENDALI KERJA BENGKEL</h2>' +
-                '<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ' + (isSbReady ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30') + '">' +
+                '<h2 class="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white">MONITOR KENDALI KERJA BENGKEL</h2>' +
+                '<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs sm:text-sm font-extrabold ' + (isSbReady ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30') + '">' +
                   '<span class="w-2 h-2 rounded-full ' + (isSbReady ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400') + '"></span>' +
                   '<span>' + (isSbReady ? (realtimeStatus === 'Live' ? 'REALTIME LIVE' : 'AUTO-SYNC') : 'MODE LOKAL') + '</span>' +
                 '</span>' +
               '</div>' +
-              '<div class="text-xs text-slate-400 mt-0.5">' + escapeHtml(state.brand.name) + ' &bull; ' + escapeHtml(state.brand.tagline) + '</div>' +
+              '<div class="text-sm sm:text-base text-slate-300 mt-1">' + escapeHtml(state.brand.name) + ' &bull; ' + escapeHtml(state.brand.tagline) + '</div>' +
             '</div>' +
           '</div>' +
           '<div class="flex flex-wrap items-center gap-3">' +
             '<div class="rounded-2xl bg-slate-900 border border-slate-700 px-4 py-2 text-right">' +
-              '<div id="tvMonitorClockTime" class="text-xl sm:text-2xl font-mono font-black text-emerald-400 leading-none">' + escapeHtml(clockTime) + '</div>' +
-              '<div id="tvMonitorClockDate" class="text-[10px] font-semibold text-slate-400 mt-1">' + escapeHtml(clockDate) + '</div>' +
+              '<div id="tvMonitorClockTime" class="text-3xl sm:text-4xl font-mono font-black text-emerald-400 leading-none">' + escapeHtml(clockTime) + '</div>' +
+              '<div id="tvMonitorClockDate" class="text-xs sm:text-sm font-semibold text-slate-300 mt-1.5">' + escapeHtml(clockDate) + '</div>' +
             '</div>' +
-            '<button type="button" onclick="toggleTvMonitorFullscreen()" class="px-4 py-3 rounded-2xl font-extrabold text-xs cursor-pointer ' + (isTvMonitorFullscreen ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-emerald-600 hover:bg-emerald-500 text-white') + '">' + (isTvMonitorFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh TV Bengkel') + '</button>' +
+            '<button type="button" onclick="toggleTvMonitorFullscreen()" class="px-5 py-3.5 rounded-2xl font-extrabold text-sm sm:text-base cursor-pointer ' + (isTvMonitorFullscreen ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-emerald-600 hover:bg-emerald-500 text-white') + '">' + (isTvMonitorFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh TV Bengkel') + '</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="rounded-2xl bg-slate-900/95 border border-emerald-500/30 px-3 py-2 flex items-center gap-3 overflow-hidden shadow-lg">' +
+          '<span class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs sm:text-sm font-black tracking-wider uppercase"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>INFO BENGKEL</span>' +
+          '<div class="flex-1 overflow-hidden whitespace-nowrap text-base sm:text-xl lg:text-2xl font-bold text-emerald-200 tracking-wide">' +
+            '<div class="mjt-marquee-track">' +
+              '<span class="px-8">' + monitorMarqueeEsc + '</span>' +
+              '<span class="px-8">' + monitorMarqueeEsc + '</span>' +
+            '</div>' +
           '</div>' +
         '</div>' +
 
         '<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">' +
-          '<div class="rounded-2xl bg-slate-900/90 border border-sky-500/30 p-4"><div class="text-[11px] font-bold uppercase text-sky-300">Sedang Dikerjakan</div><div class="text-3xl font-black text-white mt-1">' + activeWos.length + ' <span class="text-sm font-bold text-slate-400">Unit</span></div></div>' +
-          '<div class="rounded-2xl bg-slate-900/90 border border-emerald-500/30 p-4"><div class="text-[11px] font-bold uppercase text-emerald-300">Selesai / Siap Kirim</div><div class="text-3xl font-black text-emerald-400 mt-1">' + doneWos.length + ' <span class="text-sm font-bold text-slate-400">Unit</span></div></div>' +
-          '<div class="rounded-2xl bg-slate-900/90 border border-amber-500/30 p-4"><div class="text-[11px] font-bold uppercase text-amber-300">PR Material Menunggu</div><div class="text-3xl font-black text-amber-300 mt-1">' + pendingPrs.length + ' <span class="text-sm font-bold text-slate-400">Item</span></div></div>' +
-          '<div class="rounded-2xl bg-slate-900/90 border border-indigo-500/30 p-4"><div class="text-[11px] font-bold uppercase text-indigo-300">Tugas Luar &amp; Alat Dipinjam</div><div class="text-3xl font-black text-indigo-300 mt-1">' + (activeField.length + activeLoans.length) + ' <span class="text-sm font-bold text-slate-400">Aktif</span></div></div>' +
+          '<div class="rounded-2xl bg-slate-900/90 border border-sky-500/30 p-4"><div class="text-xs sm:text-sm lg:text-base font-bold uppercase text-sky-300">Sedang Dikerjakan</div><div class="text-4xl sm:text-5xl lg:text-6xl font-black text-white mt-1">' + activeWos.length + ' <span class="text-base sm:text-xl font-bold text-slate-300">Unit</span></div></div>' +
+          '<div class="rounded-2xl bg-slate-900/90 border border-emerald-500/30 p-4"><div class="text-xs sm:text-sm lg:text-base font-bold uppercase text-emerald-300">Selesai / Siap Kirim</div><div class="text-4xl sm:text-5xl lg:text-6xl font-black text-emerald-400 mt-1">' + doneWos.length + ' <span class="text-base sm:text-xl font-bold text-slate-300">Unit</span></div></div>' +
+          '<div class="rounded-2xl bg-slate-900/90 border border-amber-500/30 p-4"><div class="text-xs sm:text-sm lg:text-base font-bold uppercase text-amber-300">PR Material Menunggu</div><div class="text-4xl sm:text-5xl lg:text-6xl font-black text-amber-300 mt-1">' + pendingPrs.length + ' <span class="text-base sm:text-xl font-bold text-slate-300">Item</span></div></div>' +
+          '<div class="rounded-2xl bg-slate-900/90 border border-indigo-500/30 p-4"><div class="text-xs sm:text-sm lg:text-base font-bold uppercase text-indigo-300">Tugas Luar &amp; Alat Dipinjam</div><div class="text-4xl sm:text-5xl lg:text-6xl font-black text-indigo-300 mt-1">' + (activeField.length + activeLoans.length) + ' <span class="text-base sm:text-xl font-bold text-slate-300">Aktif</span></div></div>' +
         '</div>' +
 
         '<div class="space-y-3">' +
           '<div class="flex flex-wrap items-center justify-between gap-2">' +
-            '<h3 class="text-sm sm:text-base font-extrabold uppercase tracking-wide text-slate-200">Antrean &amp; Progres Work Order (13 Tahap SOP)</h3>' +
-            '<div class="flex flex-wrap items-center gap-1.5 text-xs">' +
+            '<h3 class="text-lg sm:text-xl lg:text-2xl font-extrabold uppercase tracking-wide text-white">Antrean &amp; Progres Work Order (13 Tahap SOP)</h3>' +
+            '<div class="flex flex-wrap items-center gap-2 text-sm sm:text-base">' +
               '<button type="button" onclick="tvMonitorFilter=\'ALL\'; renderApp()" class="px-3 py-1.5 rounded-xl font-bold cursor-pointer ' + (tvMonitorFilter === "ALL" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300") + '">Semua (' + workOrders.length + ')</button>' +
               '<button type="button" onclick="tvMonitorFilter=\'PROSES\'; renderApp()" class="px-3 py-1.5 rounded-xl font-bold cursor-pointer ' + (tvMonitorFilter === "PROSES" ? "bg-sky-600 text-white" : "bg-slate-800 text-slate-300") + '">Proses (' + activeWos.length + ')</button>' +
               '<button type="button" onclick="tvMonitorFilter=\'SELESAI\'; renderApp()" class="px-3 py-1.5 rounded-xl font-bold cursor-pointer ' + (tvMonitorFilter === "SELESAI" ? "bg-emerald-700 text-white" : "bg-slate-800 text-slate-300") + '">Selesai (' + doneWos.length + ')</button>' +
             '</div>' +
           '</div>' +
           '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">' +
-            (woCardsHtml || '<div class="col-span-full rounded-2xl bg-slate-900 border border-slate-800 p-8 text-center text-sm text-slate-400">Belum ada Work Order untuk ditampilkan pada monitor.</div>') +
+            (woCardsHtml || '<div class="col-span-full rounded-2xl bg-slate-900 border border-slate-800 p-10 text-center text-base sm:text-lg text-slate-300">Belum ada Work Order untuk ditampilkan pada monitor.</div>') +
           '</div>' +
         '</div>' +
 
         '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">' +
           '<div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-2.5">' +
-            '<h4 class="text-xs font-extrabold uppercase tracking-wider text-amber-300">Permintaan Material (PR) &amp; Tim Tugas Luar / Pinjam Alat</h4>' +
-            '<div class="space-y-2">' + (prAndFieldHtml || '<div class="text-xs text-slate-500 py-3">Tidak ada PR menunggu atau tugas luar aktif.</div>') + '</div>' +
+            '<h4 class="text-sm sm:text-base lg:text-lg font-extrabold uppercase tracking-wider text-amber-300">Permintaan Material (PR) &amp; Tim Tugas Luar / Pinjam Alat</h4>' +
+            '<div class="space-y-2">' + (prAndFieldHtml || '<div class="text-sm sm:text-base text-slate-400 py-3">Tidak ada PR menunggu atau tugas luar aktif.</div>') + '</div>' +
           '</div>' +
           '<div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-2.5">' +
-            '<h4 class="text-xs font-extrabold uppercase tracking-wider text-rose-300">Peringatan Stok Kritis &amp; Surat Jalan Terbaru</h4>' +
-            '<div class="space-y-2">' + (stockAndTripHtml || '<div class="text-xs text-slate-500 py-3">Stok aman &amp; belum ada Surat Jalan terbaru.</div>') + '</div>' +
+            '<h4 class="text-sm sm:text-base lg:text-lg font-extrabold uppercase tracking-wider text-rose-300">Peringatan Stok Kritis &amp; Surat Jalan Terbaru</h4>' +
+            '<div class="space-y-2">' + (stockAndTripHtml || '<div class="text-sm sm:text-base text-slate-400 py-3">Stok aman &amp; belum ada Surat Jalan terbaru.</div>') + '</div>' +
           '</div>' +
         '</div>' +
       '</div>';
