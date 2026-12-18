@@ -1091,6 +1091,7 @@ END $$;`;
       { code: "1104", name: "Kas Kecil (Petty Cash)" },
       { code: "1105", name: "PPh Pasal 23 Dibayar di Muka (Dipotong Pelanggan)" },
       { code: "1106", name: "PPN Masukan (Dapat Dikreditkan)" },
+      { code: "1107", name: "Piutang Kas Bon Karyawan" },
       { code: "1201", name: "Kendaraan Operasional" },
       { code: "1202", name: "Akum. Penyusutan Kendaraan" },
       { code: "1203", name: "Mesin & Peralatan Workshop" },
@@ -1319,6 +1320,7 @@ END $$;`;
           { id: "EMP-03", nik: "MJT-003", name: "Rina Kartika", role: "Admin Keuangan & Pajak", baseSalary: 4200000, allowance: 600000 }
         ],
         payrolls: [],
+        employeeKasbon: [],
         cashTransactions: [
           { id: "KAS-001", date: "2026-12-01", type: "Masuk", accountCode: "3101", accountName: "Modal Disetor & Ekuitas", desc: "Saldo Kas Awal Operasional CV. Mustofa Jaya Teknik", amount: 75000000 }
         ],
@@ -2606,6 +2608,21 @@ END $$;`;
         }
       });
 
+      // 7b. Kas Bon Karyawan (1107 Piutang Kas Bon Karyawan <-> 1101 Kas & Bank Utama / 1104 Kas Kecil)
+      (state.employeeKasbon || []).forEach(function (kb) {
+        const amt = Math.round(Number(kb.amount) || 0);
+        if (amt <= 0) return;
+        const paySourceCode = kb.sourceCode || "1101";
+        const paySourceName = kb.sourceName || "Kas & Bank Utama";
+        if (paySourceCode === "1101") totalCashOut += amt;
+        addPair(kb.date, kb.id, "1107", "Piutang Kas Bon Karyawan", paySourceCode, paySourceName, amt, "Kas bon " + (kb.employeeName || "") + (kb.note ? " - " + kb.note : ""));
+        const paid = Math.min(amt, Math.round(Number(kb.paidAmount) || 0));
+        if (paid > 0) {
+          if (paySourceCode === "1101") totalCashIn += paid;
+          addPair(kb.paidDate || kb.date, kb.id, paySourceCode, paySourceName, "1107", "Piutang Kas Bon Karyawan", paid, "Pelunasan kas bon " + (kb.employeeName || ""));
+        }
+      });
+
       // 8. Jurnal Penyesuaian Manual (termasuk Kas Kecil & Setoran Pajak)
       (state.manualJournals || []).forEach(function (mj) {
         const amt = Math.round(Number(mj.amount) || 0);
@@ -2647,7 +2664,8 @@ END $$;`;
       const kasKecil = bal("1104", true);
       const pph23Dimuka = bal("1105", true);
       const ppnMasukan = bal("1106", true);
-      const asetLancar = kasUtama + piutangUsaha + persediaan + kasKecil + pph23Dimuka + ppnMasukan;
+      const piutangKasbon = bal("1107", true);
+      const asetLancar = kasUtama + piutangUsaha + persediaan + kasKecil + pph23Dimuka + ppnMasukan + piutangKasbon;
 
       // Aktiva Tetap & Akumulasi Penyusutan
       const asetTetapKendaraan = bal("1201", true);
@@ -2709,6 +2727,7 @@ END $$;`;
         inventoryDiff: inventoryDiff,
         pph23Dimuka: pph23Dimuka,
         ppnMasukan: ppnMasukan,
+        piutangKasbon: piutangKasbon,
         asetLancar: asetLancar,
         asetTetapKendaraan: asetTetapKendaraan,
         akumKendaraan: akumKendaraan,
@@ -5089,6 +5108,7 @@ END $$;`;
       state.toolMaintenanceLogs = [];
       state.fieldToolUsages = [];
       state.vehicleTrips = [];
+      state.employeeKasbon = [];
       state.invoices = [];
       state.employees = [];
       state.payrolls = [];
@@ -6521,6 +6541,63 @@ END $$;`;
         (isFleetTab ? fleetTabHtml : renderWorkshopToolsView(true)) +
       '</div>';
     }
+    function addEmployeeKasbon(event) {
+      if (event) event.preventDefault();
+      const date = String((document.getElementById("kbDate") || {}).value || "").trim() || todayISO();
+      const empSel = document.getElementById("kbEmpSelect");
+      const empCustom = String((document.getElementById("kbEmpCustom") || {}).value || "").trim();
+      let employeeId = "";
+      let employeeName = empCustom;
+      if (empSel && empSel.value) {
+        employeeId = empSel.value;
+        const empObj = (state.employees || []).find(function (e) { return e.id === employeeId; });
+        employeeName = empObj ? empObj.name : (empCustom || empSel.options[empSel.selectedIndex].text);
+      }
+      const amount = Math.round(Number((document.getElementById("kbAmount") || {}).value) || 0);
+      const sourceRaw = String((document.getElementById("kbSourceAccount") || {}).value || "1101|Kas & Bank Utama").split("|");
+      const note = String((document.getElementById("kbNote") || {}).value || "").trim();
+      if (!employeeName || amount <= 0) {
+        showToast("Nama karyawan dan nominal kas bon (> Rp 0) wajib diisi.");
+        return;
+      }
+      if (!Array.isArray(state.employeeKasbon)) state.employeeKasbon = [];
+      state.employeeKasbon.unshift({
+        id: "KB-" + String(Date.now()).slice(-5),
+        date: date,
+        employeeId: employeeId,
+        employeeName: employeeName,
+        amount: amount,
+        paidAmount: 0,
+        paidDate: "",
+        sourceCode: sourceRaw[0] || "1101",
+        sourceName: sourceRaw[1] || "Kas & Bank Utama",
+        note: note,
+        status: "Belum Lunas"
+      });
+      persistLocalState({ immediateCloud: true });
+      showToast("Kas bon " + employeeName + " sebesar " + formatRupiah(amount) + " berhasil dicatat & dijurnal (1107).");
+      renderApp();
+    }
+
+    function settleEmployeeKasbon(kbId) {
+      const kb = (state.employeeKasbon || []).find(function (x) { return x.id === kbId; });
+      if (!kb) return;
+      kb.paidAmount = Math.round(Number(kb.amount) || 0);
+      kb.paidDate = todayISO();
+      kb.status = "Lunas";
+      persistLocalState({ immediateCloud: true });
+      showToast("Kas bon " + kb.employeeName + " ditandai Lunas & dijurnal kembali ke " + (kb.sourceCode || "1101") + ".");
+      renderApp();
+    }
+
+    function deleteEmployeeKasbon(kbId) {
+      if (!confirm("Hapus catatan kas bon ini? Jurnal terkait juga akan ikut terhapus.")) return;
+      state.employeeKasbon = (state.employeeKasbon || []).filter(function (x) { return x.id !== kbId; });
+      persistLocalState({ immediateCloud: true });
+      showToast("Catatan kas bon dihapus.");
+      renderApp();
+    }
+
     function renderHrdView() {
       const empOpts = (state.employees || []).map(function (e) {
         return '<option value="' + escapeHtml(e.id) + '">' + escapeHtml(e.nik) + ' — ' + escapeHtml(e.name) + ' (' + escapeHtml(e.empType || "Bulanan") + ')</option>';
@@ -6534,6 +6611,27 @@ END $$;`;
 
       const payRows = (state.payrolls || []).map(function (p) {
         return '<tr class="border-b border-slate-100"><td class="py-2 px-3 font-bold">' + escapeHtml(p.period) + '</td><td class="py-2 px-3 font-bold">' + escapeHtml(p.employeeName) + '</td><td class="py-2 px-3 text-center">' + formatQtyDecimal(p.workDays) + ' hr</td><td class="py-2 px-3 text-right">' + formatRupiah(p.grossPay) + '</td><td class="py-2 px-3 text-right text-rose-700">-' + formatRupiah(p.pph21) + '</td><td class="py-2 px-3 text-right font-black text-emerald-700">' + formatRupiah(p.netPay) + '</td></tr>';
+      }).join("");
+
+      const kasbonList = state.employeeKasbon || [];
+      const totalKasbonBelumLunas = kasbonList.reduce(function (s, k) {
+        const amt = Math.round(Number(k.amount) || 0);
+        const paid = Math.min(amt, Math.round(Number(k.paidAmount) || 0));
+        return s + Math.max(0, amt - paid);
+      }, 0);
+      const kbRows = kasbonList.map(function (k) {
+        const isLunas = k.status === "Lunas" || (Number(k.paidAmount) || 0) >= (Number(k.amount) || 0);
+        return '<tr class="border-b border-slate-100">' +
+          '<td class="py-2 px-3 whitespace-nowrap">' + escapeHtml(k.date || "-") + '</td>' +
+          '<td class="py-2 px-3 font-bold">' + escapeHtml(k.employeeName || "-") + '</td>' +
+          '<td class="py-2 px-3 text-slate-600">' + escapeHtml(k.note || "-") + '<div class="text-[10px] text-slate-400">Sumber: ' + escapeHtml(k.sourceCode || "1101") + '</div></td>' +
+          '<td class="py-2 px-3 text-right font-black text-slate-900">' + formatRupiah(k.amount) + '</td>' +
+          '<td class="py-2 px-3 text-center"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ' + (isLunas ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800') + '">' + (isLunas ? 'Lunas' : 'Belum Lunas') + '</span></td>' +
+          '<td class="py-2 px-3 text-right whitespace-nowrap space-x-1">' +
+            (!isLunas ? '<button type="button" onclick="settleEmployeeKasbon(\'' + escapeHtml(k.id) + '\')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer">Tandai Lunas</button>' : '<span class="text-[10px] text-slate-400">' + escapeHtml(k.paidDate || "") + '</span>') +
+            '<button type="button" onclick="deleteEmployeeKasbon(\'' + escapeHtml(k.id) + '\')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button>' +
+          '</td>' +
+        '</tr>';
       }).join("");
 
       return '<div class="space-y-6">' +
@@ -6587,6 +6685,33 @@ END $$;`;
         '<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">' +
           '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto"><h3 class="text-sm font-extrabold mb-3">Master Karyawan</h3><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">NIK</th><th class="py-2 px-3">Nama</th><th class="py-2 px-3">Jabatan</th><th class="py-2 px-3">Tipe</th><th class="py-2 px-3 text-right">Pokok</th><th class="py-2 px-3 text-right">Tunjangan</th></tr></thead><tbody>' + empRows + '</tbody></table></div>' +
           '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto"><h3 class="text-sm font-extrabold mb-3">Riwayat Penggajian</h3><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">Periode</th><th class="py-2 px-3">Nama</th><th class="py-2 px-3 text-center">Hari</th><th class="py-2 px-3 text-right">Bruto</th><th class="py-2 px-3 text-right">PPh 21</th><th class="py-2 px-3 text-right">Bersih</th></tr></thead><tbody>' + (payRows || '<tr><td colspan="6" class="py-4 text-center text-slate-400">Belum ada slip gaji diproses.</td></tr>') + '</tbody></table></div>' +
+        '</div>' +
+
+        '<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">' +
+          '<div class="lg:col-span-4 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-3">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<h2 class="text-base font-extrabold text-slate-900">3. Form Kas Bon Karyawan</h2>' +
+              '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold">Jurnal 1107</span>' +
+            '</div>' +
+            '<form onsubmit="addEmployeeKasbon(event)" class="space-y-3 text-xs">' +
+              '<div><label class="block font-bold mb-1">Tanggal Kas Bon</label><input id="kbDate" type="date" value="' + todayISO() + '" required class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div>' +
+              '<div><label class="block font-bold mb-1">Pilih Karyawan</label><select id="kbEmpSelect" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold"><option value="">-- Pilih dari Master / Isi manual --</option>' + empOpts + '</select></div>' +
+              '<div><label class="block font-bold mb-1">Nama Karyawan (Jika manual)</label><input id="kbEmpCustom" type="text" placeholder="Kosongkan jika sudah pilih di atas" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div>' +
+              '<div class="grid grid-cols-2 gap-2.5">' +
+                '<div><label class="block font-bold mb-1">Nominal (Rp)</label><input id="kbAmount" type="number" min="1" required placeholder="500000" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold" /></div>' +
+                '<div><label class="block font-bold mb-1">Sumber Dana</label><select id="kbSourceAccount" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white"><option value="1101|Kas & Bank Utama">1101 Kas &amp; Bank</option><option value="1104|Kas Kecil (Petty Cash)">1104 Kas Kecil</option></select></div>' +
+              '</div>' +
+              '<div><label class="block font-bold mb-1">Keterangan / Keperluan</label><input id="kbNote" type="text" placeholder="Contoh: Keperluan mendadak / potong gaji" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div>' +
+              '<button type="submit" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold cursor-pointer">Catat Kas Bon Karyawan</button>' +
+            '</form>' +
+          '</div>' +
+          '<div class="lg:col-span-8 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto space-y-3">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<h3 class="text-sm font-extrabold text-slate-900">Riwayat Kas Bon Karyawan (' + kasbonList.length + ' Catatan)</h3>' +
+              '<span class="px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-xs font-extrabold">Belum Lunas: ' + formatRupiah(totalKasbonBelumLunas) + '</span>' +
+            '</div>' +
+            '<table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">Tanggal</th><th class="py-2 px-3">Karyawan</th><th class="py-2 px-3">Keterangan</th><th class="py-2 px-3 text-right">Nominal</th><th class="py-2 px-3 text-center">Status</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead><tbody>' + (kbRows || '<tr><td colspan="6" class="py-6 text-center text-slate-400">Belum ada catatan kas bon karyawan.</td></tr>') + '</tbody></table>' +
+          '</div>' +
         '</div>' +
       '</div>';
     }
@@ -6933,6 +7058,7 @@ END $$;`;
                 '<div class="flex justify-between"><span>Persediaan Gudang (1103)</span><strong>' + formatRupiah(fs.persediaan) + '</strong></div>' +
                 '<div class="flex justify-between"><span>PPh 23 Dibayar di Muka (1105)</span><strong>' + formatRupiah(fs.pph23Dimuka) + '</strong></div>' +
                 '<div class="flex justify-between"><span>PPN Masukan (1106)</span><strong>' + formatRupiah(fs.ppnMasukan) + '</strong></div>' +
+                '<div class="flex justify-between"><span>Piutang Kas Bon Karyawan (1107)</span><strong>' + formatRupiah(fs.piutangKasbon || 0) + '</strong></div>' +
                 '<div class="flex justify-between"><span>Aset Tetap Neto (1201-1206)</span><strong>' + formatRupiah(fs.asetTetapNeto) + '</strong></div>' +
                 '<div class="flex justify-between border-t border-slate-300 pt-1.5 font-black text-emerald-800"><span>TOTAL AKTIVA</span><span>' + formatRupiah(fs.totalAset) + '</span></div>' +
               '</div>' +
@@ -7796,6 +7922,14 @@ END $$;`;
         return (Number(m.minStock) || 0) > 0 && (Number(m.stock) || 0) <= (Number(m.minStock) || 0);
       });
       const recentTrips = (state.vehicleTrips || []).slice(0, 4);
+      const pickupTrips = (state.vehicleTrips || []).filter(function (t) {
+        const tp = String(t.type || "").toLowerCase();
+        return tp.indexOf("jemput") !== -1 || tp.indexOf("ambil") !== -1;
+      });
+      const deliveryTrips = (state.vehicleTrips || []).filter(function (t) {
+        const tp = String(t.type || "").toLowerCase();
+        return tp.indexOf("jemput") === -1 && tp.indexOf("ambil") === -1;
+      });
 
       const isSbReady = Boolean(supabaseClient);
       const now = new Date();
@@ -7854,6 +7988,34 @@ END $$;`;
           '</div>';
         })).join("");
 
+      const pickupHtml = pickupTrips.slice(0, 5).map(function (t) {
+        return '<div class="rounded-xl bg-sky-500/10 border border-sky-500/35 px-4 py-3 text-sm sm:text-base space-y-1">' +
+          '<div class="flex items-center justify-between gap-2">' +
+            '<span class="font-black text-white">' + escapeHtml(t.customerName || "-") + '</span>' +
+            '<span class="px-2.5 py-0.5 rounded-lg bg-sky-500/20 text-sky-300 font-mono text-xs sm:text-sm font-extrabold shrink-0">' + escapeHtml(t.sjNo || "-") + '</span>' +
+          '</div>' +
+          '<div class="font-semibold text-sky-100">' + escapeHtml(t.itemDesc || "-") + (t.qtyText ? ' <span class="text-sky-300 font-bold">(' + escapeHtml(t.qtyText) + ')</span>' : '') + '</div>' +
+          '<div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-slate-300">' +
+            '<span>Driver: <strong class="text-white">' + escapeHtml(t.driver || "-") + '</strong> &bull; Armada: ' + escapeHtml(t.vehicleLabel || t.plateNo || "-") + '</span>' +
+            '<span>' + escapeHtml(t.date || "-") + '</span>' +
+          '</div>' +
+        '</div>';
+      }).join("");
+
+      const deliveryHtml = deliveryTrips.slice(0, 5).map(function (t) {
+        return '<div class="rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-4 py-3 text-sm sm:text-base space-y-1">' +
+          '<div class="flex items-center justify-between gap-2">' +
+            '<span class="font-black text-white">' + escapeHtml(t.customerName || "-") + '</span>' +
+            '<span class="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-mono text-xs sm:text-sm font-extrabold shrink-0">' + escapeHtml(t.sjNo || "-") + '</span>' +
+          '</div>' +
+          '<div class="font-semibold text-emerald-100">' + escapeHtml(t.itemDesc || "-") + (t.qtyText ? ' <span class="text-emerald-300 font-bold">(' + escapeHtml(t.qtyText) + ')</span>' : '') + '</div>' +
+          '<div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-slate-300">' +
+            '<span>Driver: <strong class="text-white">' + escapeHtml(t.driver || "-") + '</strong> &bull; Armada: ' + escapeHtml(t.vehicleLabel || t.plateNo || "-") + '</span>' +
+            '<span>' + escapeHtml(t.date || "-") + '</span>' +
+          '</div>' +
+        '</div>';
+      }).join("");
+
       const stockAndTripHtml = []
         .concat(lowStockMats.slice(0, 4).map(function (m) {
           return '<div class="flex items-center justify-between gap-2 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-sm sm:text-base">' +
@@ -7869,7 +8031,7 @@ END $$;`;
         })).join("");
 
       const monitorMarqueeBase = String((state.brand && state.brand.marqueeText) || (state.brand && state.brand.name) || "CV. Mustofa Jaya Teknik").trim();
-      const monitorMarqueeFull = monitorMarqueeBase + "  •  WO Aktif: " + activeWos.length + " Unit  •  Siap Kirim: " + doneWos.length + " Unit  •  PR Menunggu: " + pendingPrs.length + " Item  •  Tugas Luar/Pinjam Alat: " + (activeField.length + activeLoans.length) + " Aktif  •  Stok Kritis: " + lowStockMats.length + " Item";
+      const monitorMarqueeFull = monitorMarqueeBase + "  •  WO Aktif: " + activeWos.length + " Unit  •  Siap Kirim: " + doneWos.length + " Unit  •  Pengambilan Dinamo: " + pickupTrips.length + "  •  Pengiriman Dinamo: " + deliveryTrips.length + "  •  PR Menunggu: " + pendingPrs.length + " Item  •  Tugas Luar/Pinjam Alat: " + (activeField.length + activeLoans.length) + " Aktif  •  Stok Kritis: " + lowStockMats.length + " Item";
       const monitorMarqueeEsc = escapeHtml(monitorMarqueeFull);
       const containerCls = isTvMonitorFullscreen
         ? "fixed inset-0 z-40 bg-[#070b10] text-white p-5 sm:p-8 overflow-y-auto space-y-6"
@@ -7927,6 +8089,29 @@ END $$;`;
           '</div>' +
           '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">' +
             (woCardsHtml || '<div class="col-span-full rounded-2xl bg-slate-900 border border-slate-800 p-10 text-center text-base sm:text-lg text-slate-300">Belum ada Work Order untuk ditampilkan pada monitor.</div>') +
+          '</div>' +
+        '</div>' +
+
+        '<div class="space-y-3">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<h3 class="text-lg sm:text-xl lg:text-2xl font-extrabold uppercase tracking-wide text-white">Info Pengambilan &amp; Pengiriman Dinamo Motor</h3>' +
+            '<span class="text-xs sm:text-sm font-bold text-slate-300">Sumber: Armada &amp; Surat Jalan</span>' +
+          '</div>' +
+          '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">' +
+            '<div class="rounded-2xl bg-slate-900/90 border border-sky-500/35 p-4 space-y-3">' +
+              '<div class="flex items-center justify-between gap-2">' +
+                '<h4 class="text-sm sm:text-base lg:text-lg font-extrabold uppercase tracking-wider text-sky-300">Pengambilan / Penjemputan Dinamo</h4>' +
+                '<span class="px-3 py-1 rounded-full bg-sky-500/20 text-sky-300 text-xs sm:text-sm font-black">' + pickupTrips.length + ' Jadwal</span>' +
+              '</div>' +
+              '<div class="space-y-2.5">' + (pickupHtml || '<div class="text-sm sm:text-base text-slate-400 py-3">Belum ada info pengambilan dinamo motor.</div>') + '</div>' +
+            '</div>' +
+            '<div class="rounded-2xl bg-slate-900/90 border border-emerald-500/35 p-4 space-y-3">' +
+              '<div class="flex items-center justify-between gap-2">' +
+                '<h4 class="text-sm sm:text-base lg:text-lg font-extrabold uppercase tracking-wider text-emerald-300">Pengiriman Dinamo Motor (Surat Jalan)</h4>' +
+                '<span class="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs sm:text-sm font-black">' + deliveryTrips.length + ' Jadwal</span>' +
+              '</div>' +
+              '<div class="space-y-2.5">' + (deliveryHtml || '<div class="text-sm sm:text-base text-slate-400 py-3">Belum ada info pengiriman dinamo motor.</div>') + '</div>' +
+            '</div>' +
           '</div>' +
         '</div>' +
 
