@@ -300,29 +300,18 @@
           <input id="taxInvKepada" type="text" placeholder="Nama penerima / perusahaan / up. tujuan invois" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs text-slate-800 focus:border-blue-600 focus:outline-none" />
         </div>
         <div class="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-extrabold uppercase tracking-wide text-emerald-700">RINCIAN ITEM</span>
-            <button type="button" onclick="addTaxInvoiceItemRow()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">+ Tambah Baris</button>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-[11px] font-extrabold uppercase tracking-wide text-emerald-700">RINCIAN UNIT DINAMO &amp; SUB-ITEM (SESUAI FORMAT FAKTUR)</span>
+              <p class="text-[10px] text-slate-500">Setiap unit (No. 1, 2, 3...) berisi judul dinamo dan rincian bebas (Material, Jasa, Bearing, Cover Fan, dll.).</p>
+            </div>
+            <button type="button" onclick="addTaxInvoiceGroup()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">+ Tambah Unit Dinamo</button>
           </div>
-          <div class="grid grid-cols-12 gap-2 text-[10px] font-bold uppercase text-slate-500">
-            <div class="col-span-5">DESKRIPSI ITEM</div>
-            <div class="col-span-2 text-center">QTY</div>
-            <div class="col-span-3 text-right">HARGA (RP)</div>
-            <div class="col-span-2 text-right">SUBTOTAL</div>
+          <div id="taxInvItemsContainer" class="space-y-3"></div>
+          <div class="flex flex-wrap items-center justify-end gap-4 pt-2 border-t border-emerald-200/80 text-[11px] font-bold text-slate-700">
+            <span>Total Material: <strong id="taxInvMatTotalHint" class="text-emerald-800">Rp 0</strong></span>
+            <span>Total Jasa: <strong id="taxInvSvcTotalHint" class="text-indigo-800">Rp 0</strong></span>
           </div>
-          <div id="taxInvItemsContainer" class="space-y-2"></div>
-        </div>
-        <div class="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-extrabold uppercase tracking-wide text-indigo-700">RINCIAN JASA</span>
-            <button type="button" onclick="addTaxInvoiceServiceRow()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer">+ Tambah Jasa</button>
-          </div>
-          <div class="grid grid-cols-12 gap-2 text-[10px] font-bold uppercase text-slate-500">
-            <div class="col-span-7">JASA</div>
-            <div class="col-span-3 text-right">HARGA (RP)</div>
-            <div class="col-span-2 text-right">AKSI</div>
-          </div>
-          <div id="taxInvServicesContainer" class="space-y-2"></div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
@@ -1432,6 +1421,7 @@ END $$;`;
     let taxDetailSubTab = "overview";
     let taxModalItems = [];
     let taxModalServices = [];
+    let taxModalGroups = [];
     let warehouseSearchQuery = "";
     let warehousePrefixFilter = "ALL";
     let warehouseHideZeroStock = false;
@@ -3530,8 +3520,16 @@ END $$;`;
           return '<option value="' + escapeHtml(q.no) + '">' + escapeHtml(q.customerName || "") + '</option>';
         }).join("");
       }
-      taxModalItems = [{ desc: "", qty: 1, price: 0 }];
-      taxModalServices = [{ desc: "", price: 0 }];
+      taxModalItems = [];
+      taxModalServices = [];
+      taxModalGroups = [{
+        title: "",
+        code: "",
+        lines: [
+          { kind: "Material", desc: "Material", qty: 1, unit: "", price: 0 },
+          { kind: "Jasa", desc: "Jasa", qty: 1, unit: "", price: 0 }
+        ]
+      }];
       document.getElementById("taxInvKepada").value = "";
       document.getElementById("taxInvNotes").value = "";
       renderTaxModalRows();
@@ -3550,14 +3548,14 @@ END $$;`;
     }
 
     function addTaxInvoiceItemRow() {
-      taxModalItems.push({ desc: "", qty: 1, price: 0 });
+      taxModalItems.push({ desc: "", qty: 1, matPrice: 0, svcPrice: 0 });
       renderTaxModalRows();
       recalcTaxInvoiceModal();
     }
 
     function removeTaxInvoiceItemRow(idx) {
       taxModalItems.splice(idx, 1);
-      if (taxModalItems.length === 0) taxModalItems.push({ desc: "", qty: 1, price: 0 });
+      if (taxModalItems.length === 0) taxModalItems.push({ desc: "", qty: 1, matPrice: 0, svcPrice: 0 });
       renderTaxModalRows();
       recalcTaxInvoiceModal();
     }
@@ -3575,44 +3573,105 @@ END $$;`;
       recalcTaxInvoiceModal();
     }
 
+    function addTaxInvoiceGroup() {
+      taxModalGroups.push({
+        title: "",
+        code: "",
+        lines: [
+          { kind: "Material", desc: "Material", qty: 1, unit: "", price: 0 },
+          { kind: "Jasa", desc: "Jasa", qty: 1, unit: "", price: 0 }
+        ]
+      });
+      renderTaxModalRows();
+      recalcTaxInvoiceModal();
+    }
+
+    function removeTaxInvoiceGroup(gIdx) {
+      taxModalGroups.splice(gIdx, 1);
+      if (taxModalGroups.length === 0) {
+        addTaxInvoiceGroup();
+        return;
+      }
+      renderTaxModalRows();
+      recalcTaxInvoiceModal();
+    }
+
+    function addTaxInvoiceGroupLine(gIdx) {
+      if (!taxModalGroups[gIdx]) return;
+      taxModalGroups[gIdx].lines.push({ kind: "Material", desc: "", qty: 1, unit: "pcs", price: 0 });
+      renderTaxModalRows();
+      recalcTaxInvoiceModal();
+    }
+
+    function removeTaxInvoiceGroupLine(gIdx, lIdx) {
+      if (!taxModalGroups[gIdx]) return;
+      taxModalGroups[gIdx].lines.splice(lIdx, 1);
+      if (taxModalGroups[gIdx].lines.length === 0) {
+        taxModalGroups[gIdx].lines.push({ kind: "Material", desc: "Material", qty: 1, unit: "", price: 0 });
+      }
+      renderTaxModalRows();
+      recalcTaxInvoiceModal();
+    }
+
     function renderTaxModalRows() {
       const itemsBox = document.getElementById("taxInvItemsContainer");
-      const svcBox = document.getElementById("taxInvServicesContainer");
-      if (itemsBox) {
-        itemsBox.innerHTML = taxModalItems.map(function (it, idx) {
-          return '<div class="grid grid-cols-12 gap-2 items-center">' +
-            '<input type="text" value="' + escapeHtml(it.desc) + '" oninput="taxModalItems[' + idx + '].desc=this.value" placeholder="Nama sparepart / material" class="col-span-5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5" />' +
-            '<input type="text" inputmode="decimal" value="' + (it.qty || 0) + '" oninput="taxModalItems[' + idx + '].qty=parseDecimalInput(this.value); recalcTaxInvoiceModal()" class="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center font-bold" />' +
-            '<input type="number" min="0" value="' + (it.price || 0) + '" oninput="taxModalItems[' + idx + '].price=parseFloat(this.value)||0; recalcTaxInvoiceModal()" class="col-span-3 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-bold" />' +
-            '<div class="col-span-2 flex items-center justify-end gap-1">' +
-              '<span id="taxItemSub_' + idx + '" class="font-bold text-slate-700 text-[11px]">0</span>' +
-              '<button type="button" onclick="removeTaxInvoiceItemRow(' + idx + ')" class="text-rose-600 font-bold px-1 cursor-pointer">&times;</button>' +
+      if (!itemsBox) return;
+      itemsBox.innerHTML = taxModalGroups.map(function (grp, gIdx) {
+        const linesHtml = (grp.lines || []).map(function (ln, lIdx) {
+          return '<div class="grid grid-cols-12 gap-1.5 items-center">' +
+            '<select onchange="taxModalGroups[' + gIdx + '].lines[' + lIdx + '].kind=this.value; recalcTaxInvoiceModal()" class="col-span-3 sm:col-span-2 rounded-lg border border-slate-300 bg-white px-1.5 py-1.5 text-[11px] font-bold ' + (ln.kind === "Jasa" ? "text-indigo-700" : "text-emerald-700") + '">' +
+              '<option value="Material"' + (ln.kind !== "Jasa" ? " selected" : "") + '>Material</option>' +
+              '<option value="Jasa"' + (ln.kind === "Jasa" ? " selected" : "") + '>Jasa</option>' +
+            '</select>' +
+            '<input type="text" value="' + escapeHtml(ln.desc || "") + '" oninput="taxModalGroups[' + gIdx + '].lines[' + lIdx + '].desc=this.value" placeholder="Material / Jasa / Bearing / Cover Fan" class="col-span-9 sm:col-span-4 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />' +
+            '<input type="text" inputmode="decimal" value="' + (ln.qty !== undefined ? ln.qty : 1) + '" oninput="taxModalGroups[' + gIdx + '].lines[' + lIdx + '].qty=parseDecimalInput(this.value); recalcTaxInvoiceModal()" placeholder="Qty" class="col-span-2 sm:col-span-1 rounded-lg border border-slate-300 bg-white px-1.5 py-1.5 text-xs text-center font-bold" />' +
+            '<input type="text" value="' + escapeHtml(ln.unit || "") + '" oninput="taxModalGroups[' + gIdx + '].lines[' + lIdx + '].unit=this.value" placeholder="pcs" class="col-span-3 sm:col-span-1 rounded-lg border border-slate-300 bg-white px-1.5 py-1.5 text-xs text-center" />' +
+            '<input type="number" min="0" value="' + (ln.price || 0) + '" oninput="taxModalGroups[' + gIdx + '].lines[' + lIdx + '].price=parseFloat(this.value)||0; recalcTaxInvoiceModal()" placeholder="Harga (Rp)" class="col-span-5 sm:col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-right font-bold" />' +
+            '<div class="col-span-2 sm:col-span-2 flex items-center justify-end gap-1">' +
+              '<span id="taxGrpLineSub_' + gIdx + '_' + lIdx + '" class="hidden sm:inline font-bold text-slate-700 text-[11px]">0</span>' +
+              '<button type="button" onclick="removeTaxInvoiceGroupLine(' + gIdx + ',' + lIdx + ')" class="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-black cursor-pointer">&times;</button>' +
             '</div>' +
           '</div>';
         }).join("");
-      }
-      if (svcBox) {
-        svcBox.innerHTML = taxModalServices.map(function (sv, idx) {
-          return '<div class="grid grid-cols-12 gap-2 items-center">' +
-            '<input type="text" value="' + escapeHtml(sv.desc) + '" oninput="taxModalServices[' + idx + '].desc=this.value" placeholder="Deskripsi jasa rewinding / machining / instalasi" class="col-span-7 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5" />' +
-            '<input type="number" min="0" value="' + (sv.price || 0) + '" oninput="taxModalServices[' + idx + '].price=parseFloat(this.value)||0; recalcTaxInvoiceModal()" class="col-span-3 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right font-bold" />' +
-            '<div class="col-span-2 text-right"><button type="button" onclick="removeTaxInvoiceServiceRow(' + idx + ')" class="px-2 py-1 rounded bg-rose-100 text-rose-700 font-bold cursor-pointer">Hapus</button></div>' +
-          '</div>';
-        }).join("");
-      }
+
+        return '<div class="rounded-xl bg-white border border-emerald-200 p-3 space-y-2 shadow-xs">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div class="flex flex-1 flex-wrap items-center gap-2">' +
+              '<span class="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[11px] font-black">No. ' + (gIdx + 1) + '</span>' +
+              '<input type="text" value="' + escapeHtml(grp.title || "") + '" oninput="taxModalGroups[' + gIdx + '].title=this.value" placeholder="Judul Unit, misal: Rewinding motor 3 PH 30 kw/40 hp/2952 rpm/380 v" class="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold" />' +
+              '<input type="text" value="' + escapeHtml(grp.code || "") + '" oninput="taxModalGroups[' + gIdx + '].code=this.value" placeholder="Kode (I897)" class="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-mono font-bold uppercase" />' +
+            '</div>' +
+            '<div class="flex items-center gap-2">' +
+              '<span class="text-[11px] font-bold text-slate-500">Total: <strong id="taxGrpTotal_' + gIdx + '" class="text-slate-900">Rp 0</strong></span>' +
+              '<button type="button" onclick="removeTaxInvoiceGroup(' + gIdx + ')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus Unit</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="space-y-1.5 pl-1">' + linesHtml + '</div>' +
+          '<div class="pt-1">' +
+            '<button type="button" onclick="addTaxInvoiceGroupLine(' + gIdx + ')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer">+ Tambah Sub-Item (Bearing / Cover Fan / Jasa)</button>' +
+          '</div>' +
+        '</div>';
+      }).join("");
     }
 
     function computeTaxModalNumbers() {
       let itemTotal = 0;
-      taxModalItems.forEach(function (it, idx) {
-        const sub = Math.round(parseDecimalInput(it.qty) * (Number(it.price) || 0));
-        itemTotal += sub;
-        const subEl = document.getElementById("taxItemSub_" + idx);
-        if (subEl) subEl.textContent = sub.toLocaleString("id-ID");
+      let svcTotal = 0;
+      taxModalGroups.forEach(function (grp, gIdx) {
+        let grpTot = 0;
+        (grp.lines || []).forEach(function (ln, lIdx) {
+          const qty = parseDecimalInput(ln.qty);
+          const price = Number(ln.price) || 0;
+          const sub = Math.round(qty * price);
+          grpTot += sub;
+          if (ln.kind === "Jasa") svcTotal += sub;
+          else itemTotal += sub;
+          const subEl = document.getElementById("taxGrpLineSub_" + gIdx + "_" + lIdx);
+          if (subEl) subEl.textContent = sub.toLocaleString("id-ID");
+        });
+        const grpEl = document.getElementById("taxGrpTotal_" + gIdx);
+        if (grpEl) grpEl.textContent = formatRupiah(grpTot);
       });
-      const svcTotal = taxModalServices.reduce(function (sum, sv) {
-        return sum + Math.round(Number(sv.price) || 0);
-      }, 0);
       const dpp = itemTotal + svcTotal;
       const ppnMode = String((document.getElementById("taxInvPpnRate") || {}).value || "11");
       const applyPph23 = Boolean((document.getElementById("taxInvApplyPph2") || {}).checked);
@@ -3649,6 +3708,10 @@ END $$;`;
       if (ppnEl) ppnEl.textContent = formatRupiah(nums.ppn);
       if (pphEl) pphEl.textContent = nums.pph23 > 0 ? "-" + formatRupiah(nums.pph23) : "Rp 0";
       if (netEl) netEl.textContent = formatRupiah(nums.total);
+      const matHint = document.getElementById("taxInvMatTotalHint");
+      const svcHint = document.getElementById("taxInvSvcTotalHint");
+      if (matHint) matHint.textContent = formatRupiah(nums.itemTotal);
+      if (svcHint) svcHint.textContent = formatRupiah(nums.svcTotal);
     }
 
     function buildInvoiceObjectFromModal() {
@@ -3683,24 +3746,39 @@ END $$;`;
         }
       }
 
-      const validItems = taxModalItems
-        .filter(function (it) { return String(it.desc || "").trim() !== "" || parseDecimalInput(it.qty) * (Number(it.price) || 0) > 0; })
-        .map(function (it) {
-          return {
-            desc: String(it.desc || "Material / Sparepart").trim(),
-            qty: parseDecimalInput(it.qty) || 1,
-            price: Math.round(Number(it.price) || 0)
-          };
-        });
+      const validGroups = taxModalGroups.map(function (grp) {
+        const lines = (grp.lines || [])
+          .filter(function (ln) {
+            return (String(ln.desc || "").trim() !== "" && (Number(ln.price) || 0) > 0) || (Number(ln.price) || 0) > 0;
+          })
+          .map(function (ln) {
+            return {
+              kind: ln.kind === "Jasa" ? "Jasa" : "Material",
+              desc: String(ln.desc || (ln.kind === "Jasa" ? "Jasa" : "Material")).trim(),
+              qty: parseDecimalInput(ln.qty) || 1,
+              unit: String(ln.unit || "").trim(),
+              price: Math.round(Number(ln.price) || 0)
+            };
+          });
+        return {
+          title: String(grp.title || "").trim(),
+          code: String(grp.code || "").trim(),
+          lines: lines
+        };
+      }).filter(function (g) { return g.lines.length > 0; });
 
-      const validServices = taxModalServices
-        .filter(function (sv) { return String(sv.desc || "").trim() !== "" || (Number(sv.price) || 0) > 0; })
-        .map(function (sv) {
-          return {
-            desc: String(sv.desc || "Jasa Perbaikan Workshop").trim(),
-            price: Math.round(Number(sv.price) || 0)
-          };
+      const validItems = [];
+      const validServices = [];
+      validGroups.forEach(function (g) {
+        g.lines.forEach(function (ln) {
+          const fullDesc = (g.title ? g.title + " - " : "") + ln.desc;
+          if (ln.kind === "Jasa") {
+            validServices.push({ desc: fullDesc, price: Math.round(ln.qty * ln.price) });
+          } else {
+            validItems.push({ desc: fullDesc, qty: ln.qty, unit: ln.unit, price: ln.price });
+          }
         });
+      });
 
       const quotationNo = String((document.getElementById("taxInvQuotationNo") || {}).value || "").trim();
       const poNo = String((document.getElementById("taxInvPoNo") || {}).value || "").trim();
@@ -3717,6 +3795,7 @@ END $$;`;
         customerId: customerId,
         customerName: customerName,
         kepada: kepada || customerName,
+        groups: validGroups,
         items: validItems,
         services: validServices,
         materialSubtotal: nums.itemTotal,
@@ -5051,27 +5130,24 @@ END $$;`;
         if (wo) {
           document.getElementById("taxInvKepada").value = wo.customerName || "";
           const woIssues = (state.stockIssueLogs || []).filter(function (iss) { return iss.woNo === wo.woNo; });
-          if (woIssues.length > 0 && taxModalItems.length === 1 && !taxModalItems[0].desc) {
-            taxModalItems = woIssues.map(function (iss) {
+          if (taxModalGroups.length === 1 && !taxModalGroups[0].title) {
+            const matSellSum = woIssues.reduce(function (s, iss) {
               const matchedMat = (state.materials || []).find(function (m) { return m.id === iss.itemId || m.name === iss.itemName; });
               const sellRate = matchedMat && Number(matchedMat.sellPrice) > 0
                 ? Number(matchedMat.sellPrice)
                 : Math.round((Number(iss.unitCost) || 0) * 1.25);
-              return {
-                desc: iss.itemName + " (" + (iss.unit || "Unit") + ")",
-                qty: Number(iss.qty) || 1,
-                price: sellRate
-              };
-            });
-          }
-          if (taxModalServices.length === 1 && !taxModalServices[0].desc) {
-            const matSellSum = taxModalItems.reduce(function (s, it) {
-              return s + Math.round(parseDecimalInput(it.qty) * (Number(it.price) || 0));
+              return s + Math.round((Number(iss.qty) || 1) * sellRate);
             }, 0);
             const estTotal = Number(wo.estValue) || 0;
-            const svcEst = estTotal > matSellSum ? (estTotal - matSellSum) : estTotal;
-            taxModalServices[0].desc = "Jasa Perbaikan / Rewinding: " + (wo.unitSpec || wo.woNo);
-            taxModalServices[0].price = svcEst;
+            const svcEst = estTotal > matSellSum ? (estTotal - matSellSum) : (matSellSum === 0 ? estTotal : 0);
+            taxModalGroups = [{
+              title: wo.unitSpec || wo.woNo,
+              code: wo.woNo || "",
+              lines: [
+                { kind: "Material", desc: "Material", qty: 1, unit: "", price: matSellSum },
+                { kind: "Jasa", desc: "Jasa", qty: 1, unit: "", price: svcEst }
+              ]
+            }];
           }
           renderTaxModalRows();
           recalcTaxInvoiceModal();
@@ -5230,8 +5306,8 @@ END $$;`;
 
     function openPrintInvoiceObject(inv) {
       const formatRpInv = function (n) {
-        const val = Number(n) || 0;
-        return "Rp. " + val.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const val = Math.round(Number(n) || 0);
+        return "Rp. " + val.toLocaleString("id-ID");
       };
       const detailLines = [];
       (inv.items || []).forEach(function (it) {
@@ -5264,7 +5340,8 @@ END $$;`;
       const dateDisplay = (function () {
         if (!inv.date) return "-";
         const m = String(inv.date).match(/^(\d{4})-(\d{2})-(\d{2})$/);
-        if (m) return m[3] + " " + m[2] + " " + m[1].slice(2);
+        const bln = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+        if (m) return Number(m[3]) + " " + (bln[Number(m[2]) - 1] || m[2]) + " " + m[1];
         return inv.date;
       })();
 
@@ -5305,17 +5382,75 @@ END $$;`;
               '</tr>' +
             '</thead>' +
             '<tbody>' +
-              '<tr class="border-b border-black">' +
-                '<td class="border-r border-black py-2 px-2 text-center align-middle">1</td>' +
-                '<td class="border-r border-black py-2 px-2 align-top">' +
-                  (groupTitle ? '<div class="leading-snug font-medium mb-0.5">' + escapeHtml(groupTitle) + (inv.woNo ? ' <strong class="ml-1">' + escapeHtml(inv.woNo) + '</strong>' : '') + '</div>' : '') +
-                  '<ul class="list-disc pl-5 space-y-0.5">' + bulletListHtml + '</ul>' +
-                '</td>' +
-                '<td class="border-r border-black py-2 px-2 text-center align-bottom"><div class="space-y-0.5">' + qtyColHtml + '</div></td>' +
-                '<td class="border-r border-black py-2 px-2 text-right align-bottom"><div class="space-y-0.5">' + priceColHtml + '</div></td>' +
-                '<td class="border-r border-black py-2 px-2 text-right align-bottom"><div class="space-y-0.5">' + subColHtml + '</div></td>' +
-                '<td class="py-2 px-2 text-right align-middle font-bold whitespace-nowrap">' + formatRpInv(inv.dpp || 0) + '</td>' +
-              '</tr>' +
+              (Array.isArray(inv.groups) && inv.groups.length > 0
+                ? inv.groups.map(function (grp, idx) {
+                    const grpLines = grp.lines || [];
+                    const rowTot = grpLines.reduce(function (s, ln) { return s + Math.round((Number(ln.qty) || 1) * (Number(ln.price) || 0)); }, 0);
+                    const subLabels = grpLines.map(function (ln) { return '<li class="leading-snug">' + escapeHtml(ln.desc || ln.kind || "-") + '</li>'; }).join("");
+                    const subQtys = grpLines.map(function (ln) { return '<div class="leading-snug whitespace-nowrap">' + escapeHtml((ln.qty || 1) + (ln.unit ? " " + ln.unit : "")) + '</div>'; }).join("");
+                    const subPrices = grpLines.map(function (ln) { return '<div class="leading-snug whitespace-nowrap">' + formatRpInv(ln.price || 0) + '</div>'; }).join("");
+                    const subAmts = grpLines.map(function (ln) { return '<div class="leading-snug whitespace-nowrap">' + formatRpInv(Math.round((Number(ln.qty) || 1) * (Number(ln.price) || 0))) + '</div>'; }).join("");
+                    return '<tr class="border-b border-black">' +
+                      '<td class="border-r border-black py-2 px-2 text-center align-middle">' + (idx + 1) + '</td>' +
+                      '<td class="border-r border-black py-2 px-2 align-bottom">' +
+                        (grp.title || grp.code ? '<div class="leading-snug mb-0.5">' + escapeHtml(grp.title || "") + (grp.code ? ' <strong class="ml-1">' + escapeHtml(grp.code) + '</strong>' : '') + '</div>' : '') +
+                        '<ul class="list-disc pl-5 space-y-0.5">' + subLabels + '</ul>' +
+                      '</td>' +
+                      '<td class="border-r border-black py-2 px-2 text-center align-bottom"><div class="space-y-0.5">' + subQtys + '</div></td>' +
+                      '<td class="border-r border-black py-2 px-2 text-right align-bottom"><div class="space-y-0.5">' + subPrices + '</div></td>' +
+                      '<td class="border-r border-black py-2 px-2 text-right align-bottom"><div class="space-y-0.5">' + subAmts + '</div></td>' +
+                      '<td class="py-2 px-2 text-right align-middle font-bold whitespace-nowrap">' + formatRpInv(rowTot) + '</td>' +
+                    '</tr>';
+                  }).join("")
+                : ((inv.items || []).some(function (it) { return it && it.grouped; })
+                  ? (inv.items || []).map(function (it, idx) {
+                      const qty = Number(it.qty) || 1;
+                      const matP = Number(it.matPrice !== undefined ? it.matPrice : it.price) || 0;
+                      const svcP = Number(it.svcPrice) || 0;
+                      const matSub = Math.round(qty * matP);
+                      const svcSub = Math.round(qty * svcP);
+                      const rowTot = matSub + svcSub;
+                      const subLabels = [];
+                      const subQtys = [];
+                      const subPrices = [];
+                      const subAmts = [];
+                      if (matP > 0 || svcP === 0) {
+                        subLabels.push('<li class="leading-snug">Material</li>');
+                        subQtys.push('<div class="leading-snug whitespace-nowrap">' + qty + '</div>');
+                        subPrices.push('<div class="leading-snug whitespace-nowrap">' + formatRpInv(matP) + '</div>');
+                        subAmts.push('<div class="leading-snug whitespace-nowrap">' + formatRpInv(matSub) + '</div>');
+                      }
+                      if (svcP > 0) {
+                        subLabels.push('<li class="leading-snug">Jasa</li>');
+                        subQtys.push('<div class="leading-snug whitespace-nowrap">' + qty + '</div>');
+                        subPrices.push('<div class="leading-snug whitespace-nowrap">' + formatRpInv(svcP) + '</div>');
+                        subAmts.push('<div class="leading-snug whitespace-nowrap">' + formatRpInv(svcSub) + '</div>');
+                      }
+                      return '<tr class="border-b border-black">' +
+                        '<td class="border-r border-black py-2 px-2 text-center align-middle">' + (idx + 1) + '</td>' +
+                        '<td class="border-r border-black py-2 px-2 align-bottom">' +
+                          '<div class="leading-snug mb-0.5">' + escapeHtml(it.desc || "Perbaikan Dinamo Motor") + '</div>' +
+                          '<ul class="list-disc pl-5 space-y-0.5">' + subLabels.join("") + '</ul>' +
+                        '</td>' +
+                        '<td class="border-r border-black py-2 px-2 text-center align-bottom"><div class="space-y-0.5">' + subQtys.join("") + '</div></td>' +
+                        '<td class="border-r border-black py-2 px-2 text-right align-bottom"><div class="space-y-0.5">' + subPrices.join("") + '</div></td>' +
+                        '<td class="border-r border-black py-2 px-2 text-right align-bottom"><div class="space-y-0.5">' + subAmts.join("") + '</div></td>' +
+                        '<td class="py-2 px-2 text-right align-middle font-bold whitespace-nowrap">' + formatRpInv(rowTot) + '</td>' +
+                      '</tr>';
+                    }).join("")
+                  : '<tr class="border-b border-black">' +
+                      '<td class="border-r border-black py-2 px-2 text-center align-middle">1</td>' +
+                      '<td class="border-r border-black py-2 px-2 align-bottom">' +
+                        (groupTitle ? '<div class="leading-snug font-medium mb-0.5">' + escapeHtml(groupTitle) + (inv.woNo ? ' <strong class="ml-1">' + escapeHtml(inv.woNo) + '</strong>' : '') + '</div>' : '') +
+                        '<ul class="list-disc pl-5 space-y-0.5">' + bulletListHtml + '</ul>' +
+                      '</td>' +
+                      '<td class="border-r border-black py-2 px-2 text-center align-bottom"><div class="space-y-0.5">' + qtyColHtml + '</div></td>' +
+                      '<td class="border-r border-black py-2 px-2 text-right align-bottom"><div class="space-y-0.5">' + priceColHtml + '</div></td>' +
+                      '<td class="border-r border-black py-2 px-2 text-right align-bottom"><div class="space-y-0.5">' + subColHtml + '</div></td>' +
+                      '<td class="py-2 px-2 text-right align-middle font-bold whitespace-nowrap">' + formatRpInv(inv.dpp || 0) + '</td>' +
+                    '</tr>'
+                )
+              ) +
               '<tr class="border-t border-black font-bold">' +
                 '<td colspan="5" class="border-r border-black px-2 py-0.5 text-right align-top">' +
                   '<div>SUBTOTAL</div>' +
@@ -6002,6 +6137,230 @@ END $$;`;
       '</div>';
     }
 
+    function csvEscapeCell(val) {
+      const s = String(val === undefined || val === null ? "" : val);
+      if (s.indexOf(",") !== -1 || s.indexOf(";") !== -1 || s.indexOf('"') !== -1 || s.indexOf("\n") !== -1) {
+        return '"' + s.replace(/"/g, '""') + '"';
+      }
+      return s;
+    }
+
+    function parseDelimitedLine(line, delim) {
+      const out = [];
+      let cur = "";
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (inQuotes) {
+          if (ch === '"' && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            cur += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === delim) {
+            out.push(cur.trim());
+            cur = "";
+          } else {
+            cur += ch;
+          }
+        }
+      }
+      out.push(cur.trim());
+      return out;
+    }
+
+    function parseImportNumber(raw) {
+      let s = String(raw === undefined || raw === null ? "" : raw).trim();
+      if (!s) return 0;
+      s = s.replace(/rp/gi, "").replace(/\s+/g, "");
+      if (s.indexOf(".") !== -1 && s.indexOf(",") !== -1) {
+        if (s.lastIndexOf(",") > s.lastIndexOf(".")) {
+          s = s.replace(/\./g, "").replace(",", ".");
+        } else {
+          s = s.replace(/,/g, "");
+        }
+      } else if (s.indexOf(",") !== -1) {
+        const parts = s.split(",");
+        s = (parts.length === 2 && parts[1].length <= 3) ? s.replace(",", ".") : s.replace(/,/g, "");
+      } else if (s.indexOf(".") !== -1) {
+        const parts = s.split(".");
+        if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && Number(parts[0]) >= 1)) {
+          s = s.replace(/\./g, "");
+        }
+      }
+      const n = parseFloat(s);
+      return Number.isFinite(n) ? n : 0;
+    }
+
+    function exportWarehouseStockCsv() {
+      const headers = ["Kode Simbol", "Nama Material", "Ukuran / Spesifikasi", "Lokasi Rak", "Satuan", "Stok Fisik", "Min Stok", "HPP Rata-Rata (Rp)", "Harga Jual (Rp)"];
+      const rows = [headers.join(";")];
+      (state.materials || []).forEach(function (m) {
+        rows.push([
+          csvEscapeCell(m.code || ""),
+          csvEscapeCell(m.name || ""),
+          csvEscapeCell(m.size || "-"),
+          csvEscapeCell(m.rack || "RAK-A1"),
+          csvEscapeCell(m.unit || "Pcs"),
+          csvEscapeCell(Number(m.stock) || 0),
+          csvEscapeCell(Number(m.minStock) || 0),
+          csvEscapeCell(Math.round(Number(m.unitPrice) || 0)),
+          csvEscapeCell(Math.round(Number(m.sellPrice) || 0))
+        ].join(";"));
+      });
+      const csvContent = "\uFEFF" + rows.join("\r\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Stok_Gudang_MJT_" + todayISO() + ".csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      showToast("Berhasil export " + (state.materials || []).length + " item stok gudang ke CSV (Excel).");
+    }
+
+    function downloadWarehouseStockTemplateCsv() {
+      const headers = ["Kode Simbol", "Nama Material", "Ukuran / Spesifikasi", "Lokasi Rak", "Satuan", "Stok Fisik", "Min Stok", "HPP Rata-Rata (Rp)", "Harga Jual (Rp)"];
+      const sample = ["KWT-001", "Kawat Enamel Tembaga", "1.20 mm", "RAK-A1", "Kg", "25", "5", "185000", "235000"];
+      const csvContent = "\uFEFF" + headers.join(";") + "\r\n" + sample.join(";") + "\r\n";
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Template_Import_Stok_Gudang_MJT.csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      showToast("Template CSV import stok gudang diunduh.");
+    }
+
+    function importWarehouseStockCsv(event) {
+      const file = event && event.target && event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const rawText = String((e.target && e.target.result) || "").replace(/^\uFEFF/, "");
+          const lines = rawText.split(/\r?\n/).filter(function (ln) { return ln.trim() !== ""; });
+          if (lines.length < 2) {
+            showToast("File CSV kosong atau hanya berisi header.");
+            return;
+          }
+          const headerLine = lines[0];
+          const delim = (headerLine.split(";").length >= headerLine.split(",").length) ? ";" : ",";
+          if (!Array.isArray(state.materials)) state.materials = [];
+          if (!Array.isArray(state.stockOpnameLogs)) state.stockOpnameLogs = [];
+
+          let updatedCount = 0;
+          let addedCount = 0;
+          const nowDate = todayISO();
+
+          for (let i = 1; i < lines.length; i++) {
+            const cols = parseDelimitedLine(lines[i], delim);
+            if (cols.length < 2) continue;
+            const rawCode = String(cols[0] || "").trim().toUpperCase();
+            const rawName = String(cols[1] || "").trim();
+            if (!rawCode && !rawName) continue;
+            const rawSize = String(cols[2] || "-").trim() || "-";
+            const rawRack = String(cols[3] || "RAK-A1").trim() || "RAK-A1";
+            const rawUnit = String(cols[4] || "Pcs").trim() || "Pcs";
+            const newStock = Math.max(0, Number(parseImportNumber(cols[5]).toFixed(3)));
+            const newMinStock = cols[6] !== undefined && cols[6] !== "" ? Math.max(0, parseImportNumber(cols[6])) : null;
+            const newHpp = Math.max(0, Math.round(parseImportNumber(cols[7])));
+            const newSell = cols[8] !== undefined && cols[8] !== "" ? Math.max(0, Math.round(parseImportNumber(cols[8]))) : null;
+
+            let existing = null;
+            if (rawCode) {
+              existing = state.materials.find(function (m) {
+                return String(m.code || "").trim().toUpperCase() === rawCode;
+              });
+            }
+            if (!existing && rawName) {
+              existing = state.materials.find(function (m) {
+                return String(m.name || "").trim().toLowerCase() === rawName.toLowerCase() &&
+                       String(m.size || "-").trim().toLowerCase() === rawSize.toLowerCase();
+              });
+            }
+
+            if (existing) {
+              const oldVal = Math.round((Number(existing.stock) || 0) * (Number(existing.unitPrice) || 0));
+              if (rawName) existing.name = rawName;
+              if (rawSize) existing.size = rawSize;
+              if (rawRack) existing.rack = rawRack;
+              if (rawUnit) existing.unit = rawUnit;
+              existing.stock = newStock;
+              if (newMinStock !== null) existing.minStock = newMinStock;
+              existing.unitPrice = newHpp;
+              if (newSell !== null) existing.sellPrice = newSell;
+              const newVal = Math.round(newStock * newHpp);
+              const diffVal = newVal - oldVal;
+              if (diffVal !== 0) {
+                state.stockOpnameLogs.unshift({
+                  id: "OPN-CSV-" + Date.now().toString().slice(-5) + "-" + i,
+                  date: nowDate,
+                  itemId: existing.id,
+                  itemName: existing.name,
+                  oldStock: 0,
+                  newStock: newStock,
+                  diffValue: diffVal,
+                  note: "Import massal CSV"
+                });
+              }
+              updatedCount++;
+            } else {
+              const matId = "MAT-" + Date.now().toString().slice(-5) + "-" + i;
+              const finalCode = rawCode || generateMaterialSymbolCode(rawName, rawSize, state.materials);
+              const newItem = {
+                id: matId,
+                code: finalCode,
+                name: rawName || finalCode,
+                rack: rawRack,
+                size: rawSize,
+                unit: rawUnit,
+                stock: newStock,
+                minStock: newMinStock !== null ? newMinStock : 0,
+                unitPrice: newHpp,
+                sellPrice: newSell !== null ? newSell : 0
+              };
+              state.materials.push(newItem);
+              const newVal = Math.round(newStock * newHpp);
+              if (newVal > 0) {
+                state.stockOpnameLogs.unshift({
+                  id: "OPN-CSV-" + Date.now().toString().slice(-5) + "-" + i,
+                  date: nowDate,
+                  itemId: matId,
+                  itemName: newItem.name,
+                  oldStock: 0,
+                  newStock: newStock,
+                  diffValue: newVal,
+                  note: "Import massal CSV (barang baru)"
+                });
+              }
+              addedCount++;
+            }
+          }
+
+          persistLocalState({ immediateCloud: true });
+          showToast("Import CSV selesai: " + updatedCount + " diperbarui, " + addedCount + " ditambahkan. Neraca & stok tersinkron.");
+          renderApp();
+        } catch (err) {
+          showToast("Gagal membaca file CSV: " + (err && err.message ? err.message : err));
+        } finally {
+          if (event && event.target) event.target.value = "";
+        }
+      };
+      reader.readAsText(file, "UTF-8");
+    }
+
     function renderWarehouseView() {
       const mats = (state.materials || []).filter(function (m) {
         if (warehouseHideZeroStock && (Number(m.stock) || 0) <= 0) return false;
@@ -6162,6 +6521,10 @@ END $$;`;
                 '<input type="checkbox" ' + (warehouseHideZeroStock ? "checked" : "") + ' onchange="warehouseHideZeroStock=this.checked; renderApp()" />' +
                 '<span>Sembunyikan Stok 0</span>' +
               '</label>' +
+              '<button type="button" onclick="exportWarehouseStockCsv()" class="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer" title="Download seluruh kartu stok ke file CSV (buka di Excel)">Export CSV</button>' +
+              '<button type="button" onclick="document.getElementById(\'warehouseCsvImportInput\').click()" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer" title="Upload CSV untuk update/tambah stok massal">Import Massal CSV</button>' +
+              '<button type="button" onclick="downloadWarehouseStockTemplateCsv()" class="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold cursor-pointer" title="Download contoh format file CSV">Template</button>' +
+              '<input id="warehouseCsvImportInput" type="file" accept=".csv,.txt" class="hidden" onchange="importWarehouseStockCsv(event)" />' +
               '<button type="button" onclick="loadFullWorkshopCatalogToWarehouse()" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-bold cursor-pointer">+ Muat Katalog Master</button>' +
             '</div>' +
           '</div>' +
@@ -6898,6 +7261,125 @@ END $$;`;
       '</div>';
     }
 
+    function xmlEscapeText(val) {
+      return String(val === undefined || val === null ? "" : val)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+    }
+
+    function exportInvoiceCoretaxXml(invId) {
+      const inv = (state.invoices || []).find(function (i) { return i.id === invId; });
+      if (!inv) return;
+      const sellerTin = String((state.brand && state.brand.npwp) || "").replace(/\D/g, "");
+      const cust = (state.customers || []).find(function (c) {
+        return (inv.customerId && c.id === inv.customerId) ||
+               (String(c.name || "").trim().toLowerCase() === String(inv.customerName || "").trim().toLowerCase());
+      });
+      const buyerTin = String((cust && cust.npwp) || "").replace(/\D/g, "");
+      const buyerName = String(inv.kepada || inv.customerName || "").trim();
+      const buyerAddr = String((cust && cust.address) || "-").trim();
+      const ppnVal = Math.round(Number(inv.ppn) || 0);
+      const dppVal = Math.round(Number(inv.dpp) || 0);
+      const useNilaiLain = ppnVal > 0 && dppVal > 0 && Math.abs(ppnVal - Math.round(dppVal * 0.11)) <= Math.max(5, Math.round(dppVal * 0.002));
+      const trxCode = useNilaiLain ? "04" : "01";
+      const vatRate = useNilaiLain ? 12 : (ppnVal > 0 && dppVal > 0 ? Math.round((ppnVal / dppVal) * 100) : 0);
+
+      const goodServices = [];
+      (inv.items || []).forEach(function (it) {
+        const qty = Number(it.qty) || 1;
+        if (it.grouped) {
+          const matP = Math.round(Number(it.matPrice) || 0);
+          const svcP = Math.round(Number(it.svcPrice) || 0);
+          if (matP > 0) {
+            goodServices.push({ opt: "A", name: String(it.desc || "Material") + " (Material)", unit: "UM.0018", price: matP, qty: qty });
+          }
+          if (svcP > 0) {
+            goodServices.push({ opt: "B", name: String(it.desc || "Jasa Perbaikan") + " (Jasa)", unit: "UM.0018", price: svcP, qty: qty });
+          }
+        } else {
+          const price = Math.round(Number(it.price) || 0);
+          if (price > 0) {
+            goodServices.push({ opt: "A", name: String(it.desc || "Material"), unit: "UM.0018", price: price, qty: qty });
+          }
+        }
+      });
+      (inv.services || []).forEach(function (sv) {
+        const price = Math.round(Number(sv.price) || 0);
+        if (price > 0) {
+          goodServices.push({ opt: "B", name: String(sv.desc || "Jasa Perbaikan"), unit: "UM.0018", price: price, qty: 1 });
+        }
+      });
+
+      const itemsXml = goodServices.map(function (gs) {
+        const taxBase = Math.round(gs.price * gs.qty);
+        const otherTaxBase = useNilaiLain ? Math.round(taxBase * 11 / 12) : taxBase;
+        const vat = vatRate > 0 ? Math.round(otherTaxBase * vatRate / 100) : 0;
+        return [
+          "      <GoodService>",
+          "        <Opt>" + gs.opt + "</Opt>",
+          "        <Code>000000</Code>",
+          "        <Name>" + xmlEscapeText(gs.name) + "</Name>",
+          "        <Unit>" + gs.unit + "</Unit>",
+          "        <Price>" + gs.price + "</Price>",
+          "        <Qty>" + gs.qty + "</Qty>",
+          "        <TotalDiscount>0</TotalDiscount>",
+          "        <TaxBase>" + taxBase + "</TaxBase>",
+          "        <OtherTaxBase>" + otherTaxBase + "</OtherTaxBase>",
+          "        <VATRate>" + vatRate + "</VATRate>",
+          "        <VAT>" + vat + "</VAT>",
+          "        <STLGRate>0</STLGRate>",
+          "        <STLG>0</STLG>",
+          "      </GoodService>"
+        ].join("\n");
+      }).join("\n");
+
+      const xml = [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        '<TaxInvoiceBulk xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">',
+        "  <TIN>" + xmlEscapeText(sellerTin) + "</TIN>",
+        "  <ListOfTaxInvoice>",
+        "    <TaxInvoice>",
+        "      <TaxInvoiceDate>" + xmlEscapeText(inv.date || todayISO()) + "</TaxInvoiceDate>",
+        "      <TaxInvoiceOpt>Normal</TaxInvoiceOpt>",
+        "      <TrxCode>" + trxCode + "</TrxCode>",
+        "      <AddInfo></AddInfo>",
+        "      <CustomDoc></CustomDoc>",
+        "      <CustomDocMonthYear></CustomDocMonthYear>",
+        "      <RefDesc>" + xmlEscapeText(inv.no || "") + (inv.poNo ? " / PO: " + xmlEscapeText(inv.poNo) : "") + "</RefDesc>",
+        "      <FacilityStamp></FacilityStamp>",
+        "      <SellerIDTKU>" + xmlEscapeText(sellerTin ? sellerTin + "000000" : "") + "</SellerIDTKU>",
+        "      <BuyerTin>" + xmlEscapeText(buyerTin) + "</BuyerTin>",
+        "      <BuyerDocument>TIN</BuyerDocument>",
+        "      <BuyerCountry>IDN</BuyerCountry>",
+        "      <BuyerDocumentNumber>-</BuyerDocumentNumber>",
+        "      <BuyerName>" + xmlEscapeText(buyerName) + "</BuyerName>",
+        "      <BuyerAdress>" + xmlEscapeText(buyerAddr) + "</BuyerAdress>",
+        "      <BuyerEmail></BuyerEmail>",
+        "      <BuyerIDTKU>" + xmlEscapeText(buyerTin ? buyerTin + "000000" : "") + "</BuyerIDTKU>",
+        "      <ListOfGoodService>",
+        itemsXml,
+        "      </ListOfGoodService>",
+        "    </TaxInvoice>",
+        "  </ListOfTaxInvoice>",
+        "</TaxInvoiceBulk>"
+      ].join("\n");
+
+      const blob = new Blob([xml], { type: "application/xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const safeNo = String(inv.no || inv.id).replace(/[^a-zA-Z0-9_-]/g, "_");
+      a.href = url;
+      a.download = "Coretax_" + safeNo + ".xml";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      showToast("XML draft Coretax " + safeNo + " diunduh. Periksa NPWP 16 digit & kode barang sebelum upload.");
+    }
+
     function renderInvoicesView() {
       const allInvs = state.invoices || [];
       let totalPiutang = 0;
@@ -6957,6 +7439,7 @@ END $$;`;
           '<td class="py-2.5 px-3"><span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ' + (info.isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800') + '">' + escapeHtml(info.isPaid ? "Lunas" : inv.status) + '</span></td>' +
           '<td class="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">' +
             '<button type="button" onclick="printInvoiceById(\'' + escapeHtml(inv.id) + '\')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[10px] font-bold cursor-pointer">Cetak</button>' +
+            '<button type="button" onclick="exportInvoiceCoretaxXml(\'' + escapeHtml(inv.id) + '\')" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer" title="Unduh XML draft impor Coretax (tanpa PPh 23)">XML Coretax</button>' +
             (!info.isPaid ? '<button type="button" onclick="openPartialPayModal(\'' + escapeHtml(inv.id) + '\')" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold cursor-pointer">Bayar</button>' : '') +
           '</td>' +
         '</tr>';
