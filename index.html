@@ -2758,6 +2758,27 @@ END $$;`;
       };
     }
 
+    let editingCustomerId = null;
+
+    function editCustomerById(custId) {
+      const cust = (state.customers || []).find(function (c) { return c.id === custId; });
+      if (!cust) return;
+      editingCustomerId = cust.id;
+      renderApp();
+      setTimeout(function () {
+        const el = document.getElementById("custPic") || document.getElementById("custName");
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.focus();
+        }
+      }, 40);
+    }
+
+    function cancelEditCustomer() {
+      editingCustomerId = null;
+      renderApp();
+    }
+
     function addCustomer(event) {
       event.preventDefault();
       const name = String(document.getElementById("custName").value || "").trim();
@@ -2766,15 +2787,37 @@ END $$;`;
       const npwp = String(document.getElementById("custNpwp").value || "").trim();
       const address = String(document.getElementById("custAddress").value || "").trim();
       if (!name) return;
+      if (editingCustomerId) {
+        const idx = (state.customers || []).findIndex(function (c) { return c.id === editingCustomerId; });
+        if (idx !== -1) {
+          state.customers[idx] = Object.assign({}, state.customers[idx], {
+            name: name,
+            pic: pic,
+            phone: phone,
+            npwp: npwp,
+            address: address
+          });
+          editingCustomerId = null;
+          persistLocalState();
+          if (typeof syncCustomersToRewindingFrame === "function") syncCustomersToRewindingFrame();
+          showToast("Data pelanggan " + name + " berhasil diperbarui.");
+          renderApp();
+          return;
+        }
+        editingCustomerId = null;
+      }
       state.customers.push({ id: "CUST-" + String(Date.now()).slice(-5), name: name, pic: pic, phone: phone, npwp: npwp, address: address });
       persistLocalState();
+      if (typeof syncCustomersToRewindingFrame === "function") syncCustomersToRewindingFrame();
       showToast("Pelanggan " + name + " berhasil ditambahkan.");
       renderApp();
     }
 
     function deleteCustomer(custId) {
+      if (editingCustomerId === custId) editingCustomerId = null;
       state.customers = (state.customers || []).filter(function (c) { return c.id !== custId; });
       persistLocalState();
+      if (typeof syncCustomersToRewindingFrame === "function") syncCustomersToRewindingFrame();
       showToast("Data pelanggan dihapus.");
       renderApp();
     }
@@ -6035,28 +6078,41 @@ END $$;`;
     }
 
     function renderCustomersView() {
+      const editingCust = editingCustomerId
+        ? (state.customers || []).find(function (c) { return c.id === editingCustomerId; })
+        : null;
       const rows = (state.customers || []).map(function (c) {
-        return '<tr class="border-b border-slate-100 hover:bg-slate-50/70">' +
+        const isEditing = editingCust && editingCust.id === c.id;
+        return '<tr class="border-b border-slate-100 ' + (isEditing ? 'bg-amber-50/80' : 'hover:bg-slate-50/70') + '">' +
           '<td class="py-2.5 px-3 font-mono text-[11px] text-slate-500">' + escapeHtml(c.id) + '</td>' +
           '<td class="py-2.5 px-3 font-extrabold text-slate-900">' + escapeHtml(c.name) + '</td>' +
           '<td class="py-2.5 px-3">' + escapeHtml(c.pic || "-") + '</td>' +
           '<td class="py-2.5 px-3">' + escapeHtml(c.phone || "-") + '</td>' +
           '<td class="py-2.5 px-3 font-mono text-[11px]">' + escapeHtml(c.npwp || "-") + '</td>' +
           '<td class="py-2.5 px-3 text-slate-600">' + escapeHtml(c.address || "-") + '</td>' +
-          '<td class="py-2.5 px-3 text-right"><button type="button" onclick="deleteCustomer(\'' + escapeHtml(c.id) + '\')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button></td>' +
+          '<td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1">' +
+            '<button type="button" onclick="editCustomerById(\'' + escapeHtml(c.id) + '\')" class="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold cursor-pointer">Edit</button>' +
+            '<button type="button" onclick="deleteCustomer(\'' + escapeHtml(c.id) + '\')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button>' +
+          '</td>' +
         '</tr>';
       }).join("");
 
       return '<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">' +
-        '<div class="lg:col-span-4 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs h-fit space-y-4">' +
-          '<h2 class="text-base font-extrabold text-slate-900">Tambah Pelanggan Industri</h2>' +
+        '<div class="lg:col-span-4 rounded-2xl bg-white p-5 border ' + (editingCust ? 'border-amber-400 ring-2 ring-amber-100' : 'border-slate-200/80') + ' shadow-xs h-fit space-y-4">' +
+          '<div class="flex items-center justify-between gap-2">' +
+            '<h2 class="text-base font-extrabold text-slate-900">' + (editingCust ? 'Edit Pelanggan (' + escapeHtml(editingCust.id) + ')' : 'Tambah Pelanggan Industri') + '</h2>' +
+            (editingCust ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Mode Edit</span>' : '') +
+          '</div>' +
           '<form onsubmit="addCustomer(event)" class="space-y-3 text-xs">' +
-            '<div><label class="block font-bold text-slate-700 mb-1">Nama Perusahaan / Pabrik</label><input id="custName" type="text" required placeholder="PT. Contoh Industri Tbk" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold" /></div>' +
-            '<div><label class="block font-bold text-slate-700 mb-1">Nama PIC / Maintenance</label><input id="custPic" type="text" placeholder="Bp. Budi" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div>' +
-            '<div><label class="block font-bold text-slate-700 mb-1">No. Telepon / WhatsApp</label><input id="custPhone" type="text" placeholder="0812-xxxx-xxxx" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div>' +
-            '<div><label class="block font-bold text-slate-700 mb-1">NPWP Pelanggan</label><input id="custNpwp" type="text" placeholder="01.xxx.xxx.x-xxx.000" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" /></div>' +
-            '<div><label class="block font-bold text-slate-700 mb-1">Alamat Pabrik / Kantor</label><textarea id="custAddress" rows="2" placeholder="Alamat lengkap" class="w-full rounded-xl border border-slate-300 px-3 py-2"></textarea></div>' +
-            '<button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold cursor-pointer">Simpan Pelanggan</button>' +
+            '<div><label class="block font-bold text-slate-700 mb-1">Nama Perusahaan / Pabrik</label><input id="custName" type="text" required value="' + escapeHtml(editingCust ? (editingCust.name || "") : "") + '" placeholder="PT. Contoh Industri Tbk" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold" /></div>' +
+            '<div><label class="block font-bold text-slate-700 mb-1">Nama PIC / Maintenance</label><input id="custPic" type="text" value="' + escapeHtml(editingCust ? (editingCust.pic || "") : "") + '" placeholder="Bp. Budi" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div>' +
+            '<div><label class="block font-bold text-slate-700 mb-1">No. Telepon / WhatsApp</label><input id="custPhone" type="text" value="' + escapeHtml(editingCust ? (editingCust.phone || "") : "") + '" placeholder="0812-xxxx-xxxx" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div>' +
+            '<div><label class="block font-bold text-slate-700 mb-1">NPWP Pelanggan</label><input id="custNpwp" type="text" value="' + escapeHtml(editingCust ? (editingCust.npwp || "") : "") + '" placeholder="01.xxx.xxx.x-xxx.000" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" /></div>' +
+            '<div><label class="block font-bold text-slate-700 mb-1">Alamat Pabrik / Kantor</label><textarea id="custAddress" rows="2" placeholder="Alamat lengkap" class="w-full rounded-xl border border-slate-300 px-3 py-2">' + escapeHtml(editingCust ? (editingCust.address || "") : "") + '</textarea></div>' +
+            '<div class="flex gap-2">' +
+              '<button type="submit" class="flex-1 py-2.5 rounded-xl ' + (editingCust ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-700 hover:bg-emerald-800') + ' text-white font-extrabold cursor-pointer">' + (editingCust ? 'Simpan Perubahan' : 'Simpan Pelanggan') + '</button>' +
+              (editingCust ? '<button type="button" onclick="cancelEditCustomer()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">Batal</button>' : '') +
+            '</div>' +
           '</form>' +
         '</div>' +
         '<div class="lg:col-span-8 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-3">' +
