@@ -291,8 +291,12 @@
           <button type="button" onclick="setTaxInvDueDays(14)" class="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold cursor-pointer">+14 Hari</button>
           <button type="button" onclick="setTaxInvDueDays(30)" class="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold cursor-pointer">+30 Hari</button>
         </div>
-        <div>
-          <label class="block text-[11px] font-bold uppercase tracking-wide text-slate-700 mb-1">PILIH KLIEN / PELANGGAN SPK</label>
+        <div class="space-y-1.5">
+          <label class="block text-[11px] font-bold uppercase tracking-wide text-slate-700">PILIH KLIEN / PELANGGAN SPK</label>
+          <div class="relative">
+            <input id="taxInvClientSearch" type="text" oninput="filterTaxInvClientOptions(this.value)" placeholder="Cari cepat pelanggan / no. WO / unit / HP..." class="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white pl-3 pr-8 py-2 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none" />
+            <button id="taxInvClientSearchClear" type="button" onclick="clearTaxInvClientSearch()" title="Hapus pencarian" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-bold flex items-center justify-center cursor-pointer">&times;</button>
+          </div>
           <select id="taxInvClientWo" onchange="onTaxInvClientWoChange()" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-semibold text-slate-800 bg-white focus:border-blue-600 focus:outline-none"></select>
         </div>
         <div>
@@ -2759,6 +2763,66 @@ END $$;`;
     }
 
     let editingCustomerId = null;
+    let customerSearchQuery = "";
+
+    function normalizeCustomerKey(name) {
+      return String(name || "").toLowerCase().replace(/\s+/g, " ").trim();
+    }
+
+    function buildCustomerTableRowsHtml() {
+      const editingCust = editingCustomerId
+        ? (state.customers || []).find(function (c) { return c.id === editingCustomerId; })
+        : null;
+      const q = normalizeCustomerKey(customerSearchQuery);
+      const list = (state.customers || []).filter(function (c) {
+        if (!q) return true;
+        const hay = [c.id, c.name, c.pic, c.phone, c.npwp, c.address].join(" ").toLowerCase();
+        return hay.indexOf(q) !== -1;
+      });
+      const countEl = document.getElementById("custResultCount");
+      if (countEl) {
+        const total = (state.customers || []).length;
+        countEl.textContent = q ? ("Menampilkan " + list.length + " dari " + total) : (total + " Pelanggan");
+      }
+      if (list.length === 0) {
+        return '<tr><td colspan="7" class="py-6 text-center text-slate-400">' +
+          (q ? 'Pelanggan "' + escapeHtml(customerSearchQuery) + '" tidak ditemukan.' : 'Belum ada data pelanggan.') +
+        '</td></tr>';
+      }
+      return list.map(function (c) {
+        const isEditing = editingCust && editingCust.id === c.id;
+        return '<tr class="border-b border-slate-100 ' + (isEditing ? 'bg-amber-50/80' : 'hover:bg-slate-50/70') + '">' +
+          '<td class="py-2.5 px-3 font-mono text-[11px] text-slate-500">' + escapeHtml(c.id) + '</td>' +
+          '<td class="py-2.5 px-3 font-extrabold text-slate-900">' + escapeHtml(c.name) + '</td>' +
+          '<td class="py-2.5 px-3">' + escapeHtml(c.pic || "-") + '</td>' +
+          '<td class="py-2.5 px-3">' + escapeHtml(c.phone || "-") + '</td>' +
+          '<td class="py-2.5 px-3 font-mono text-[11px]">' + escapeHtml(c.npwp || "-") + '</td>' +
+          '<td class="py-2.5 px-3 text-slate-600">' + escapeHtml(c.address || "-") + '</td>' +
+          '<td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1">' +
+            '<button type="button" onclick="editCustomerById(\'' + escapeHtml(c.id) + '\')" class="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold cursor-pointer">Edit</button>' +
+            '<button type="button" onclick="deleteCustomer(\'' + escapeHtml(c.id) + '\')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button>' +
+          '</td>' +
+        '</tr>';
+      }).join("");
+    }
+
+    function onCustomerSearchInput(val) {
+      customerSearchQuery = String(val || "");
+      const tbody = document.getElementById("custTableBody");
+      if (tbody) tbody.innerHTML = buildCustomerTableRowsHtml();
+      const clr = document.getElementById("custSearchClear");
+      if (clr) clr.classList.toggle("hidden", !customerSearchQuery.trim());
+    }
+
+    function clearCustomerSearch() {
+      customerSearchQuery = "";
+      const inp = document.getElementById("custSearchInput");
+      if (inp) {
+        inp.value = "";
+        inp.focus();
+      }
+      onCustomerSearchInput("");
+    }
 
     function editCustomerById(custId) {
       const cust = (state.customers || []).find(function (c) { return c.id === custId; });
@@ -2787,6 +2851,15 @@ END $$;`;
       const npwp = String(document.getElementById("custNpwp").value || "").trim();
       const address = String(document.getElementById("custAddress").value || "").trim();
       if (!name) return;
+      const normName = normalizeCustomerKey(name);
+      const dup = (state.customers || []).find(function (c) {
+        if (editingCustomerId && c.id === editingCustomerId) return false;
+        return normalizeCustomerKey(c.name) === normName;
+      });
+      if (dup) {
+        showToast("Pelanggan \"" + dup.name + "\" sudah terdaftar (" + dup.id + "). Gunakan tombol Edit untuk melengkapi datanya.");
+        return;
+      }
       if (editingCustomerId) {
         const idx = (state.customers || []).findIndex(function (c) { return c.id === editingCustomerId; });
         if (idx !== -1) {
@@ -3542,6 +3615,49 @@ END $$;`;
       };
     }
 
+    function filterTaxInvClientOptions(val) {
+      const q = String(val || "").toLowerCase().replace(/\s+/g, " ").trim();
+      const sel = document.getElementById("taxInvClientWo");
+      const clr = document.getElementById("taxInvClientSearchClear");
+      if (clr) clr.classList.toggle("hidden", !q);
+      if (!sel) return;
+      const prevVal = sel.value;
+      const wos = (state.workOrders || []).filter(function (w) {
+        if (!q) return true;
+        return [w.woNo, w.customerName, w.unitSpec, w.id].join(" ").toLowerCase().indexOf(q) !== -1;
+      });
+      const custs = (state.customers || []).filter(function (c) {
+        if (!q) return true;
+        return [c.id, c.name, c.pic, c.phone, c.npwp].join(" ").toLowerCase().indexOf(q) !== -1;
+      });
+      const totalAll = (state.workOrders || []).length + (state.customers || []).length;
+      const totalMatch = wos.length + custs.length;
+      const headLabel = q
+        ? ("-- " + totalMatch + " cocok dari " + totalAll + " data --")
+        : "-- Pilih Pelanggan atau WO --";
+      const opts = ['<option value="">' + headLabel + '</option>'];
+      wos.forEach(function (w) {
+        opts.push('<option value="WO|' + escapeHtml(w.id) + '"' + (("WO|" + w.id) === prevVal ? ' selected' : '') + '>[WO] ' + escapeHtml(w.woNo) + ' — ' + escapeHtml(w.customerName) + ' (' + escapeHtml(w.unitSpec) + ')</option>');
+      });
+      custs.forEach(function (c) {
+        opts.push('<option value="CUST|' + escapeHtml(c.id) + '"' + (("CUST|" + c.id) === prevVal ? ' selected' : '') + '>[Pelanggan] ' + escapeHtml(c.name) + (c.pic ? ' (' + escapeHtml(c.pic) + ')' : '') + '</option>');
+      });
+      sel.innerHTML = opts.join("");
+      if (q && totalMatch === 1) {
+        sel.value = wos.length === 1 ? ("WO|" + wos[0].id) : ("CUST|" + custs[0].id);
+        if (typeof onTaxInvClientWoChange === "function") onTaxInvClientWoChange();
+      }
+    }
+
+    function clearTaxInvClientSearch() {
+      const inp = document.getElementById("taxInvClientSearch");
+      if (inp) {
+        inp.value = "";
+        inp.focus();
+      }
+      filterTaxInvClientOptions("");
+    }
+
     function openInvoiceTaxModal() {
       const modal = document.getElementById("invoiceTaxModal");
       if (!modal) return;
@@ -3554,15 +3670,9 @@ END $$;`;
       document.getElementById("taxInvNo").value = nextNo;
       document.getElementById("taxInvDate").value = todayISO();
 
-      const sel = document.getElementById("taxInvClientWo");
-      const opts = ['<option value="">-- Pilih Pelanggan atau WO --</option>'];
-      (state.workOrders || []).forEach(function (w) {
-        opts.push('<option value="WO|' + escapeHtml(w.id) + '">[WO] ' + escapeHtml(w.woNo) + ' — ' + escapeHtml(w.customerName) + ' (' + escapeHtml(w.unitSpec) + ')</option>');
-      });
-      (state.customers || []).forEach(function (c) {
-        opts.push('<option value="CUST|' + escapeHtml(c.id) + '">[Pelanggan] ' + escapeHtml(c.name) + '</option>');
-      });
-      sel.innerHTML = opts.join("");
+      const srchEl = document.getElementById("taxInvClientSearch");
+      if (srchEl) srchEl.value = "";
+      filterTaxInvClientOptions("");
 
       const qInput = document.getElementById("taxInvQuotationNo");
       if (qInput) qInput.value = "";
@@ -6081,21 +6191,14 @@ END $$;`;
       const editingCust = editingCustomerId
         ? (state.customers || []).find(function (c) { return c.id === editingCustomerId; })
         : null;
-      const rows = (state.customers || []).map(function (c) {
-        const isEditing = editingCust && editingCust.id === c.id;
-        return '<tr class="border-b border-slate-100 ' + (isEditing ? 'bg-amber-50/80' : 'hover:bg-slate-50/70') + '">' +
-          '<td class="py-2.5 px-3 font-mono text-[11px] text-slate-500">' + escapeHtml(c.id) + '</td>' +
-          '<td class="py-2.5 px-3 font-extrabold text-slate-900">' + escapeHtml(c.name) + '</td>' +
-          '<td class="py-2.5 px-3">' + escapeHtml(c.pic || "-") + '</td>' +
-          '<td class="py-2.5 px-3">' + escapeHtml(c.phone || "-") + '</td>' +
-          '<td class="py-2.5 px-3 font-mono text-[11px]">' + escapeHtml(c.npwp || "-") + '</td>' +
-          '<td class="py-2.5 px-3 text-slate-600">' + escapeHtml(c.address || "-") + '</td>' +
-          '<td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1">' +
-            '<button type="button" onclick="editCustomerById(\'' + escapeHtml(c.id) + '\')" class="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold cursor-pointer">Edit</button>' +
-            '<button type="button" onclick="deleteCustomer(\'' + escapeHtml(c.id) + '\')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button>' +
-          '</td>' +
-        '</tr>';
-      }).join("");
+      const rows = buildCustomerTableRowsHtml();
+      const totalCust = (state.customers || []).length;
+      const q = normalizeCustomerKey(customerSearchQuery);
+      const shownCount = q
+        ? (state.customers || []).filter(function (c) {
+            return [c.id, c.name, c.pic, c.phone, c.npwp, c.address].join(" ").toLowerCase().indexOf(q) !== -1;
+          }).length
+        : totalCust;
 
       return '<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">' +
         '<div class="lg:col-span-4 rounded-2xl bg-white p-5 border ' + (editingCust ? 'border-amber-400 ring-2 ring-amber-100' : 'border-slate-200/80') + ' shadow-xs h-fit space-y-4">' +
@@ -6116,9 +6219,18 @@ END $$;`;
           '</form>' +
         '</div>' +
         '<div class="lg:col-span-8 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-3">' +
-          '<h2 class="text-base font-extrabold text-slate-900">Daftar Pelanggan Terdaftar (' + (state.customers || []).length + ')</h2>' +
-          '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-slate-600 uppercase text-[10px]"><tr><th class="py-2 px-3">ID</th><th class="py-2 px-3">Perusahaan</th><th class="py-2 px-3">PIC</th><th class="py-2 px-3">Kontak</th><th class="py-2 px-3">NPWP</th><th class="py-2 px-3">Alamat</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead><tbody>' +
-            (rows || '<tr><td colspan="7" class="py-6 text-center text-slate-400">Belum ada data pelanggan.</td></tr>') +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div class="flex items-center gap-2">' +
+              '<h2 class="text-base font-extrabold text-slate-900">Daftar Pelanggan Terdaftar</h2>' +
+              '<span id="custResultCount" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">' + (q ? ('Menampilkan ' + shownCount + ' dari ' + totalCust) : (totalCust + ' Pelanggan')) + '</span>' +
+            '</div>' +
+            '<div class="relative w-full sm:w-72">' +
+              '<input id="custSearchInput" type="text" value="' + escapeHtml(customerSearchQuery) + '" oninput="onCustomerSearchInput(this.value)" placeholder="Cari nama / PIC / HP / NPWP..." class="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white pl-3 pr-8 py-1.5 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none" />' +
+              '<button id="custSearchClear" type="button" onclick="clearCustomerSearch()" title="Hapus pencarian" class="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-bold flex items-center justify-center cursor-pointer ' + (customerSearchQuery.trim() ? '' : 'hidden') + '">&times;</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-slate-600 uppercase text-[10px]"><tr><th class="py-2 px-3">ID</th><th class="py-2 px-3">Perusahaan</th><th class="py-2 px-3">PIC</th><th class="py-2 px-3">Kontak</th><th class="py-2 px-3">NPWP</th><th class="py-2 px-3">Alamat</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead><tbody id="custTableBody">' +
+            rows +
           '</tbody></table></div>' +
         '</div>' +
       '</div>';
@@ -8172,6 +8284,43 @@ END $$;`;
       if (totEl) totEl.textContent = formatRupiah(total);
     }
 
+    function filterQuotationCustomerOptions(val) {
+      const q = String(val || "").toLowerCase().replace(/\s+/g, " ").trim();
+      const sel = document.getElementById("quoCustomerId");
+      const clr = document.getElementById("quoCustSearchClear");
+      if (clr) clr.classList.toggle("hidden", !q);
+      if (!sel) return;
+      const prevVal = sel.value;
+      const all = state.customers || [];
+      const matched = all.filter(function (c) {
+        if (!q) return true;
+        const hay = [c.id, c.name, c.pic, c.phone, c.npwp].join(" ").toLowerCase();
+        return hay.indexOf(q) !== -1;
+      });
+      const headLabel = q
+        ? ("-- " + matched.length + " cocok dari " + all.length + " pelanggan --")
+        : "-- Pilih dari data pelanggan --";
+      const opts = ['<option value="">' + headLabel + '</option>'].concat(
+        matched.map(function (c) {
+          return '<option value="' + escapeHtml(c.id) + '"' + (c.id === prevVal ? ' selected' : '') + '>' + escapeHtml(c.name) + (c.pic ? ' (' + escapeHtml(c.pic) + ')' : '') + '</option>';
+        })
+      );
+      sel.innerHTML = opts.join("");
+      if (q && matched.length === 1) {
+        sel.value = matched[0].id;
+        onQuotationCustomerSelect(matched[0].id);
+      }
+    }
+
+    function clearQuotationCustomerSearch() {
+      const inp = document.getElementById("quoCustSearch");
+      if (inp) {
+        inp.value = "";
+        inp.focus();
+      }
+      filterQuotationCustomerOptions("");
+    }
+
     function onQuotationCustomerSelect(custId) {
       const cust = (state.customers || []).find(function (c) { return c.id === custId; });
       if (!cust) return;
@@ -8587,7 +8736,14 @@ END $$;`;
           '</div>' +
 
           '<div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">' +
-            '<div><label class="block font-bold text-slate-700 mb-1">Ambil Data Pelanggan</label><select id="quoCustomerId" onchange="onQuotationCustomerSelect(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">' + custOpts + '</select></div>' +
+            '<div class="space-y-1">' +
+              '<label class="block font-bold text-slate-700">Ambil Data Pelanggan</label>' +
+              '<div class="relative">' +
+                '<input id="quoCustSearch" type="text" oninput="filterQuotationCustomerOptions(this.value)" placeholder="Cari cepat nama / PIC / HP..." class="w-full rounded-lg border border-slate-300 bg-slate-50 focus:bg-white pl-2.5 pr-7 py-1.5 text-[11px] font-semibold focus:border-emerald-600 focus:outline-none" />' +
+                '<button id="quoCustSearchClear" type="button" onclick="clearQuotationCustomerSearch()" title="Hapus pencarian" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-bold flex items-center justify-center cursor-pointer">&times;</button>' +
+              '</div>' +
+              '<select id="quoCustomerId" onchange="onQuotationCustomerSelect(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">' + custOpts + '</select>' +
+            '</div>' +
             '<div><label class="block font-bold text-slate-700 mb-1">Kepada Yth (PT / Pelanggan) *</label><input id="quoCustomerName" type="text" value="' + escapeHtml(editing ? editing.customerName : "") + '" placeholder="PT BANGUN PERKASA ADHITAMA SENTRA" class="w-full px-3 py-2 rounded-xl border border-slate-300 uppercase" required /></div>' +
             '<div><label class="block font-bold text-slate-700 mb-1">Up. / PIC Pelanggan</label><input id="quoPicName" type="text" value="' + escapeHtml(editing ? (editing.picName || "") : "") + '" placeholder="Bpk. Dany" class="w-full px-3 py-2 rounded-xl border border-slate-300" /></div>' +
             '<div><label class="block font-bold text-slate-700 mb-1">Sales / Marketing</label><select id="quoSalesName" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">' + salesOpts + '</select></div>' +
