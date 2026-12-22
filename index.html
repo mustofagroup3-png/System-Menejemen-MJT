@@ -1957,6 +1957,9 @@ END $$;`;
               if (Array.isArray(rows) && rows.length > 0) {
                 const { error: deptErr } = await client.from(tName).upsert(rows, { onConflict: "id" });
                 if (deptErr) deptErrors.push(tName + ": " + deptErr.message);
+              } else if (opts.clearEmptyDeptTables && Array.isArray(rows) && rows.length === 0) {
+                const { error: delErr } = await client.from(tName).delete().neq("id", "");
+                if (delErr) deptErrors.push(tName + ": " + delErr.message);
               }
             }
           }
@@ -5336,8 +5339,13 @@ END $$;`;
       state.cashTransactions = [];
       state.pettyCashLogs = [];
       state.manualJournals = [];
-      persistLocalState({ immediateCloud: true });
-      showToast("Seluruh data transaksi & stok dikosongkan untuk uji coba.");
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+      if (supabaseClient || initSupabaseClient()) {
+        syncWithSupabase("push", { silent: false, clearEmptyDeptTables: true });
+      } else {
+        persistLocalState({ immediateCloud: true });
+      }
+      showToast("Seluruh data transaksi, stok & tabel dept Supabase sedang dikosongkan.");
       renderApp();
     }
 
