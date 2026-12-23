@@ -127,7 +127,7 @@
             <input id="editMatStock" type="text" inputmode="decimal" required class="w-full rounded-xl border border-indigo-300 bg-indigo-50/40 px-3 py-2.5 font-extrabold text-indigo-950" />
           </div>
           <div>
-            <label class="block text-[10px] font-bold uppercase text-blue-800 mb-1">Harga Beli (Rp)</label>
+            <label class="block text-[10px] font-bold uppercase text-blue-800 mb-1">HPP Rata-Rata (Rp)</label>
             <input id="editMatUnitPrice" type="number" step="any" min="0" required class="w-full rounded-xl border border-blue-300 bg-blue-50/40 px-3 py-2.5 font-extrabold text-blue-950" />
           </div>
           <div>
@@ -6520,7 +6520,7 @@ END $$;`;
     }
 
     function exportWarehouseStockCsv() {
-      const headers = ["Kode Simbol", "Nama Material", "Ukuran / Spesifikasi", "Lokasi Rak", "Satuan", "Stok Fisik", "Min Stok", "Harga Beli (Rp)", "Harga Jual (Rp)"];
+      const headers = ["Kode Simbol", "Nama Material", "Ukuran / Spesifikasi", "Lokasi Rak", "Satuan", "Stok Fisik", "Min Stok", "HPP Rata-Rata (Rp)", "Harga Jual (Rp)"];
       const rows = [headers.join(";")];
       (state.materials || []).forEach(function (m) {
         rows.push([
@@ -6549,7 +6549,7 @@ END $$;`;
     }
 
     function downloadWarehouseStockTemplateCsv() {
-      const headers = ["Kode Simbol", "Nama Material", "Ukuran / Spesifikasi", "Lokasi Rak", "Satuan", "Stok Fisik", "Min Stok", "Harga Beli (Rp)", "Harga Jual (Rp)"];
+      const headers = ["Kode Simbol", "Nama Material", "Ukuran / Spesifikasi", "Lokasi Rak", "Satuan", "Stok Fisik", "Min Stok", "HPP Rata-Rata (Rp)", "Harga Jual (Rp)"];
       const sample = ["KWT-001", "Kawat Enamel Tembaga", "1.20 mm", "RAK-A1", "Kg", "25", "5", "185000", "235000"];
       const csvContent = "\uFEFF" + headers.join(";") + "\r\n" + sample.join(";") + "\r\n";
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -6849,7 +6849,7 @@ END $$;`;
               '<button type="button" onclick="loadFullWorkshopCatalogToWarehouse()" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-bold cursor-pointer">+ Muat Katalog Master</button>' +
             '</div>' +
           '</div>' +
-          '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-slate-600 uppercase text-[10px]"><tr><th class="py-2 px-2.5">Kode</th><th class="py-2 px-2.5">Rak</th><th class="py-2 px-2.5">Nama Material &amp; Ukuran</th><th class="py-2 px-2.5 text-right">Sisa Stok</th><th class="py-2 px-2.5 text-right">Harga Beli</th><th class="py-2 px-2.5 text-right">Valuasi</th><th class="py-2 px-2.5 text-right">Aksi</th></tr></thead><tbody>' +
+          '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-slate-600 uppercase text-[10px]"><tr><th class="py-2 px-2.5">Kode</th><th class="py-2 px-2.5">Rak</th><th class="py-2 px-2.5">Nama Material &amp; Ukuran</th><th class="py-2 px-2.5 text-right">Sisa Stok</th><th class="py-2 px-2.5 text-right">HPP Rata2</th><th class="py-2 px-2.5 text-right">Valuasi</th><th class="py-2 px-2.5 text-right">Aksi</th></tr></thead><tbody>' +
             (matRows || '<tr><td colspan="7" class="py-6 text-center text-slate-400">Kartu stok kosong.</td></tr>') +
           '</tbody></table></div>' +
         '</div>' +
