@@ -91,7 +91,7 @@
       <div class="flex items-center justify-between px-6 py-4 border-b border-slate-200">
         <div>
           <h3 class="text-base font-extrabold text-slate-900">Edit Item Kartu Stok &amp; Opname</h3>
-          <p class="text-[11px] text-slate-500">Perubahan stok atau HPP otomatis menjurnal penyesuaian ke Neraca (tambah stok 1103 &harr; 3101 Modal, pengurangan 5101 &harr; 1103).</p>
+          <p class="text-[11px] text-slate-500">Perubahan stok atau HPP otomatis menjurnal penyesuaian ke Neraca (tambah stok 1103 &harr; 3101 Modal, pengurangan bisa pilih lawan 3101 Koreksi Salah Ketik atau 5101 Beban).</p>
         </div>
         <button type="button" onclick="closeEditStockModal()" class="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-100 hover:text-slate-700 text-lg font-bold cursor-pointer">&times;</button>
       </div>
@@ -134,6 +134,14 @@
             <label class="block text-[10px] font-bold uppercase text-emerald-800 mb-1">Harga Jual (Rp)</label>
             <input id="editMatSellPrice" type="number" step="any" min="0" class="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2.5 font-extrabold text-emerald-950" />
           </div>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-amber-800 mb-1">Akun Lawan Jika Stok / HPP Turun</label>
+          <select id="editMatContraAccount" class="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2.5 font-semibold text-slate-800">
+            <option value="3101" selected>3101 — Koreksi Salah Ketik / Saldo Awal (Modal Disetor, aman untuk Laba Rugi)</option>
+            <option value="5101">5101 — Pemakaian / Susut Fisik Gudang (Beban Material WO &amp; Opname)</option>
+          </select>
+          <p class="text-[10px] text-slate-500 mt-1">Pilih <strong>3101</strong> saat merapikan data stok awal supaya tidak muncul rugi semu di Laba Rugi.</p>
         </div>
         <div>
           <label class="block text-[10px] font-bold uppercase text-slate-600 mb-1">Catatan Penyesuaian / Opname</label>
@@ -2544,7 +2552,11 @@ END $$;`;
         if (diffVal > 0) {
           addPair(op.date, op.id, "1103", "Persediaan Material & Sparepart", "3101", "Modal Disetor & Ekuitas", diffVal, "Penyesuaian / Tambah Stok " + op.itemName);
         } else if (diffVal < 0) {
-          addPair(op.date, op.id, "5101", "Pemakaian Material WO & Opname", "1103", "Persediaan Material & Sparepart", Math.abs(diffVal), "Opname/Edit minus " + op.itemName);
+          if (op.contraAccount === "3101") {
+            addPair(op.date, op.id, "3101", "Modal Disetor & Ekuitas", "1103", "Persediaan Material & Sparepart", Math.abs(diffVal), "Koreksi Salah Ketik / Saldo Awal " + op.itemName);
+          } else {
+            addPair(op.date, op.id, "5101", "Pemakaian Material WO & Opname", "1103", "Persediaan Material & Sparepart", Math.abs(diffVal), "Opname/Edit minus " + op.itemName);
+          }
         }
       });
 
@@ -4723,6 +4735,8 @@ END $$;`;
       document.getElementById("editMatStock").value = Number(mat.stock) || 0;
       document.getElementById("editMatUnitPrice").value = Number(mat.unitPrice) || 0;
       document.getElementById("editMatSellPrice").value = Number(mat.sellPrice) || 0;
+      const contraEl = document.getElementById("editMatContraAccount");
+      if (contraEl) contraEl.value = "3101";
       document.getElementById("editMatNote").value = "";
       const modal = document.getElementById("editStockModal");
       if (modal) {
@@ -4757,6 +4771,7 @@ END $$;`;
       const newStock = Math.max(0, parseDecimalInput((document.getElementById("editMatStock") || {}).value));
       const newPrice = Math.max(0, parseDecimalInput((document.getElementById("editMatUnitPrice") || {}).value));
       const newSellPrice = Math.max(0, parseDecimalInput((document.getElementById("editMatSellPrice") || {}).value));
+      const contraAccount = String((document.getElementById("editMatContraAccount") || {}).value || "3101") === "5101" ? "5101" : "3101";
       const note = String((document.getElementById("editMatNote") || {}).value || "").trim() || "Penyesuaian Edit Kartu Stok / Opname";
 
       const newTotalVal = Math.round(newStock * newPrice);
@@ -4784,6 +4799,7 @@ END $$;`;
           diffQty: diffQty,
           unit: mat.unit,
           diffValue: diffValue,
+          contraAccount: diffValue < 0 ? contraAccount : "3101",
           note: note
         });
       }
@@ -4791,7 +4807,7 @@ END $$;`;
       persistLocalState({ immediateCloud: true });
       closeEditStockModal();
       showToast(diffValue !== 0
-        ? ("Item " + mat.name + " diperbarui & selisih " + formatRupiah(diffValue) + " terjurnal otomatis ke Neraca.")
+        ? ("Item " + mat.name + " diperbarui & selisih " + formatRupiah(diffValue) + " terjurnal ke lawan " + (diffValue < 0 ? contraAccount : "3101") + ".")
         : ("Data item " + mat.name + " berhasil diperbarui."));
       renderApp();
     }
