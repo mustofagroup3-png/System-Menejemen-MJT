@@ -3060,6 +3060,44 @@ END $$;`;
       renderApp();
     }
 
+    let editingVehicleId = null;
+
+    function editVehicleById(vehId) {
+      const v = (state.vehicles || []).find(function (item) { return item.id === vehId; });
+      if (!v) return;
+      editingVehicleId = v.id;
+      renderApp();
+      setTimeout(function () {
+        const el = document.getElementById("vehPlate");
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.focus();
+        }
+      }, 60);
+    }
+
+    function cancelEditVehicle() {
+      editingVehicleId = null;
+      renderApp();
+    }
+
+    function deleteVehicleById(vehId) {
+      const v = (state.vehicles || []).find(function (item) { return item.id === vehId; });
+      if (!v) return;
+      if (!confirm("Hapus armada kendaraan " + v.plate + " — " + v.name + "?")) return;
+      state.vehicles = (state.vehicles || []).filter(function (item) { return item.id !== vehId; });
+      if (editingVehicleId === vehId) editingVehicleId = null;
+      persistLocalState({ immediateCloud: true });
+      try {
+        const client = typeof getSupabaseClient === "function" ? getSupabaseClient() : null;
+        if (client && v.id) {
+          client.from("dept_aset_kendaraan").delete().eq("id", v.id).then(function () {}, function () {});
+        }
+      } catch (e) {}
+      showToast("Armada kendaraan " + v.plate + " berhasil dihapus.");
+      renderApp();
+    }
+
     function addVehicle(event) {
       event.preventDefault();
       const plate = String(document.getElementById("vehPlate").value || "").trim().toUpperCase();
@@ -3071,6 +3109,25 @@ END $$;`;
       const stnk5YearDue = (document.getElementById("vehStnk5Year") || {}).value || "";
       const kirDue = (document.getElementById("vehKirDue") || {}).value || "";
       if (!plate || !name) return;
+      if (editingVehicleId) {
+        const existing = (state.vehicles || []).find(function (item) { return item.id === editingVehicleId; });
+        if (existing) {
+          existing.plate = plate;
+          existing.name = name;
+          existing.bookValue = bookValue;
+          existing.acquisitionDate = acquisitionDate;
+          existing.usefulLifeMonths = usefulLifeMonths;
+          existing.stnkAnnualDue = stnkAnnualDue;
+          existing.stnk5YearDue = stnk5YearDue;
+          existing.kirDue = kirDue;
+          editingVehicleId = null;
+          persistLocalState({ immediateCloud: true });
+          showToast("Armada kendaraan " + plate + " berhasil diperbarui.");
+          renderApp();
+          return;
+        }
+        editingVehicleId = null;
+      }
       state.vehicles.push({
         id: "VEH-" + String(Date.now()).slice(-5),
         plate: plate,
@@ -3085,7 +3142,7 @@ END $$;`;
         stnk5YearDue: stnk5YearDue,
         kirDue: kirDue
       });
-      persistLocalState();
+      persistLocalState({ immediateCloud: true });
       showToast("Armada kendaraan " + plate + " & jadwal legalitas STNK/KIR disimpan.");
       renderApp();
     }
@@ -5129,6 +5186,82 @@ END $$;`;
       renderApp();
     }
 
+    let editingEmployeeId = null;
+    let editingPayrollId = null;
+
+    function editEmployeeById(empId) {
+      const emp = (state.employees || []).find(function (e) { return e.id === empId; });
+      if (!emp) return;
+      editingEmployeeId = emp.id;
+      renderApp();
+      setTimeout(function () {
+        const el = document.getElementById("empName");
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.focus();
+        }
+      }, 60);
+    }
+
+    function cancelEditEmployee() {
+      editingEmployeeId = null;
+      renderApp();
+    }
+
+    function deleteEmployeeById(empId) {
+      const emp = (state.employees || []).find(function (e) { return e.id === empId; });
+      if (!emp) return;
+      if (!confirm("Hapus data karyawan " + emp.nik + " — " + emp.name + "?")) return;
+      state.employees = (state.employees || []).filter(function (e) { return e.id !== empId; });
+      if (editingEmployeeId === empId) editingEmployeeId = null;
+      persistLocalState({ immediateCloud: true });
+      try {
+        const client = typeof getSupabaseClient === "function" ? getSupabaseClient() : null;
+        if (client && emp.id) {
+          client.from("dept_hrd_employees").delete().eq("id", emp.id).then(function () {}, function () {});
+        }
+      } catch (err) {}
+      showToast("Data karyawan " + emp.name + " berhasil dihapus.");
+      renderApp();
+    }
+
+    function editPayrollById(payId) {
+      const p = (state.payrolls || []).find(function (x) { return x.id === payId; });
+      if (!p) return;
+      editingPayrollId = p.id;
+      renderApp();
+      setTimeout(function () {
+        recalcPayrollPreview();
+        const el = document.getElementById("payEmpSelect");
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.focus();
+        }
+      }, 60);
+    }
+
+    function cancelEditPayroll() {
+      editingPayrollId = null;
+      renderApp();
+    }
+
+    function deletePayrollById(payId) {
+      const p = (state.payrolls || []).find(function (x) { return x.id === payId; });
+      if (!p) return;
+      if (!confirm("Hapus slip gaji " + p.employeeName + " periode " + p.period + " (" + formatRupiah(p.netPay) + ")? Jurnal beban gaji terkait juga akan terhapus.")) return;
+      state.payrolls = (state.payrolls || []).filter(function (x) { return x.id !== payId; });
+      if (editingPayrollId === payId) editingPayrollId = null;
+      persistLocalState({ immediateCloud: true });
+      try {
+        const client = typeof getSupabaseClient === "function" ? getSupabaseClient() : null;
+        if (client && p.id) {
+          client.from("dept_hrd_payrolls").delete().eq("id", p.id).then(function () {}, function () {});
+        }
+      } catch (err) {}
+      showToast("Slip gaji " + p.employeeName + " berhasil dihapus.");
+      renderApp();
+    }
+
     function addEmployee(event) {
       event.preventDefault();
       const nik = String(document.getElementById("empNik").value || "").trim() || ("MJT-" + String((state.employees || []).length + 1).padStart(3, "0"));
@@ -5138,6 +5271,23 @@ END $$;`;
       const baseSalary = Number(document.getElementById("empBase").value) || 0;
       const allowance = Number(document.getElementById("empAllow").value) || 0;
       if (!name) return;
+      if (editingEmployeeId) {
+        const existing = (state.employees || []).find(function (e) { return e.id === editingEmployeeId; });
+        if (existing) {
+          existing.nik = nik;
+          existing.name = name;
+          existing.role = role || "Staf Workshop";
+          existing.empType = empType;
+          existing.baseSalary = baseSalary;
+          existing.allowance = allowance;
+          editingEmployeeId = null;
+          persistLocalState({ immediateCloud: true });
+          showToast("Data karyawan " + name + " berhasil diperbarui.");
+          renderApp();
+          return;
+        }
+        editingEmployeeId = null;
+      }
       state.employees.push({
         id: "EMP-" + String(Date.now()).slice(-5),
         nik: nik,
@@ -5147,7 +5297,7 @@ END $$;`;
         baseSalary: baseSalary,
         allowance: allowance
       });
-      persistLocalState();
+      persistLocalState({ immediateCloud: true });
       showToast("Data karyawan " + name + " (" + empType + ") disimpan.");
       renderApp();
     }
@@ -5277,6 +5427,32 @@ END $$;`;
       const baseTotal = computePayrollBaseAmount(rateVal, workDays, calcMode);
       const gross = baseTotal + (Number(emp.allowance) || 0) + overtime;
       const net = Math.max(0, gross - deduction - pph21);
+      if (editingPayrollId) {
+        const existingPay = (state.payrolls || []).find(function (x) { return x.id === editingPayrollId; });
+        if (existingPay) {
+          existingPay.period = period;
+          existingPay.employeeId = emp.id;
+          existingPay.employeeNik = emp.nik;
+          existingPay.employeeName = emp.name;
+          existingPay.employeeRole = emp.role;
+          existingPay.empType = emp.empType || "Bulanan";
+          existingPay.calcMode = calcMode;
+          existingPay.dailyRate = rateVal;
+          existingPay.workDays = workDays;
+          existingPay.baseTotal = baseTotal;
+          existingPay.overtime = overtime;
+          existingPay.grossPay = gross;
+          existingPay.deduction = deduction;
+          existingPay.pph21 = pph21;
+          existingPay.netPay = net;
+          editingPayrollId = null;
+          persistLocalState({ immediateCloud: true });
+          showToast("Slip gaji " + emp.name + " (" + formatRupiah(net) + ") berhasil diperbarui.");
+          renderApp();
+          return;
+        }
+        editingPayrollId = null;
+      }
       state.payrolls.unshift({
         id: "SLIP-" + String(Date.now()).slice(-5),
         date: todayISO(),
@@ -5290,12 +5466,13 @@ END $$;`;
         dailyRate: rateVal,
         workDays: workDays,
         baseTotal: baseTotal,
+        overtime: overtime,
         grossPay: gross,
         deduction: deduction,
         pph21: pph21,
         netPay: net
       });
-      persistLocalState();
+      persistLocalState({ immediateCloud: true });
       showToast("Slip gaji " + emp.name + " (" + formatRupiah(net) + ") diproses & dijurnal.");
       renderApp();
     }
@@ -7115,15 +7292,23 @@ END $$;`;
       const activeLoans = (state.toolLoans || []).filter(function (l) { return l.status === "Dipinjam"; }).length;
       const activeFieldCount = (state.fieldToolUsages || []).filter(function (f) { return f.status === "Bertugas di Luar"; }).length;
 
+      const editingVeh = editingVehicleId
+        ? vehList.find(function (item) { return item.id === editingVehicleId; }) || null
+        : null;
       const vehRows = vehList.map(function (v) {
         const net = Math.max(0, (Number(v.bookValue) || 0) - (Number(v.accumulatedDepreciation) || 0));
-        return '<tr class="border-b border-slate-100">' +
-          '<td class="py-2.5 px-3 font-mono font-extrabold text-slate-900">' + escapeHtml(v.plate) + '</td>' +
+        const isEditing = editingVeh && editingVeh.id === v.id;
+        return '<tr class="border-b border-slate-100' + (isEditing ? ' bg-amber-50/70' : '') + '">' +
+          '<td class="py-2.5 px-3 font-mono font-extrabold text-slate-900 whitespace-nowrap">' + escapeHtml(v.plate) + '</td>' +
           '<td class="py-2.5 px-3 font-bold">' + escapeHtml(v.name) + '</td>' +
-          '<td class="py-2.5 px-3 text-right">' + formatRupiah(v.bookValue) + '</td>' +
-          '<td class="py-2.5 px-3 text-right font-extrabold text-emerald-700">' + formatRupiah(net) + '</td>' +
-          '<td class="py-2.5 px-3 text-[11px]">STNK: ' + escapeHtml(v.stnkAnnualDue || "-") + ' | KIR: ' + escapeHtml(v.kirDue || "-") + '</td>' +
-          '<td class="py-2.5 px-3 text-right"><button type="button" onclick="depreciateVehicleAsset(\'' + escapeHtml(v.id) + '\')" class="px-2.5 py-1 rounded bg-slate-800 text-white text-[10px] font-bold cursor-pointer">Susutkan 1 Bln</button></td>' +
+          '<td class="py-2.5 px-3 text-right whitespace-nowrap">' + formatRupiah(v.bookValue) + '</td>' +
+          '<td class="py-2.5 px-3 text-right font-extrabold text-emerald-700 whitespace-nowrap">' + formatRupiah(net) + '</td>' +
+          '<td class="py-2.5 px-3 text-[11px] whitespace-nowrap">STNK: ' + escapeHtml(v.stnkAnnualDue || "-") + ' | KIR: ' + escapeHtml(v.kirDue || "-") + '</td>' +
+          '<td class="py-2.5 px-3 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1">' +
+            '<button type="button" onclick="editVehicleById(\'' + escapeHtml(v.id) + '\')" class="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold cursor-pointer">Edit</button>' +
+            '<button type="button" onclick="deleteVehicleById(\'' + escapeHtml(v.id) + '\')" class="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer">Hapus</button>' +
+            '<button type="button" onclick="depreciateVehicleAsset(\'' + escapeHtml(v.id) + '\')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-900 text-white text-[10px] font-bold cursor-pointer">Susutkan 1 Bln</button>' +
+          '</div></td>' +
         '</tr>';
       }).join("");
 
@@ -7162,14 +7347,20 @@ END $$;`;
       const fleetTabHtml =
         '<div class="space-y-6">' +
           '<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">' +
-            '<div class="lg:col-span-4 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-3">' +
-              '<h3 class="text-sm font-extrabold text-slate-900">Tambah Armada Kendaraan</h3>' +
+            '<div class="lg:col-span-4 rounded-2xl bg-white p-5 border ' + (editingVeh ? 'border-amber-400 ring-2 ring-amber-200/70' : 'border-slate-200/80') + ' shadow-xs space-y-3">' +
+              '<div class="flex items-center justify-between gap-2">' +
+                '<h3 class="text-sm font-extrabold text-slate-900">' + (editingVeh ? 'Edit Armada Kendaraan' : 'Tambah Armada Kendaraan') + '</h3>' +
+                (editingVeh ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Mode Edit</span>' : '') +
+              '</div>' +
               '<form onsubmit="addVehicle(event)" class="space-y-2.5 text-xs">' +
-                '<div class="grid grid-cols-2 gap-2"><div><label class="block font-bold mb-1">No. Polisi</label><input id="vehPlate" type="text" required placeholder="S 1234 AB" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase" /></div><div><label class="block font-bold mb-1">Harga Perolehan</label><input id="vehValue" type="number" min="0" value="0" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold" /></div></div>' +
-                '<div><label class="block font-bold mb-1">Nama / Tipe Kendaraan</label><input id="vehName" type="text" required placeholder="Pick Up / Truk Crane" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold" /></div>' +
-                '<div class="grid grid-cols-2 gap-2"><div><label class="block font-bold mb-1">Tgl Perolehan</label><input id="vehAcqDate" type="date" value="' + todayISO() + '" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div><div><label class="block font-bold mb-1">Umur (Bulan)</label><input id="vehLifeMonths" type="number" value="60" min="1" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div></div>' +
-                '<div class="grid grid-cols-3 gap-2"><div><label class="block font-bold mb-1">STNK Thn</label><input id="vehStnkAnnual" type="date" class="w-full rounded-xl border border-slate-300 px-2 py-1.5" /></div><div><label class="block font-bold mb-1">STNK 5Th</label><input id="vehStnk5Year" type="date" class="w-full rounded-xl border border-slate-300 px-2 py-1.5" /></div><div><label class="block font-bold mb-1">Jatuh KIR</label><input id="vehKirDue" type="date" class="w-full rounded-xl border border-slate-300 px-2 py-1.5" /></div></div>' +
-                '<button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-extrabold cursor-pointer">Simpan Kendaraan</button>' +
+                '<div class="grid grid-cols-2 gap-2"><div><label class="block font-bold mb-1">No. Polisi</label><input id="vehPlate" type="text" required placeholder="S 1234 AB" value="' + escapeHtml(editingVeh ? (editingVeh.plate || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase" /></div><div><label class="block font-bold mb-1">Harga Perolehan</label><input id="vehValue" type="number" min="0" value="' + escapeHtml(editingVeh ? String(Number(editingVeh.bookValue) || 0) : "0") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold" /></div></div>' +
+                '<div><label class="block font-bold mb-1">Nama / Tipe Kendaraan</label><input id="vehName" type="text" required placeholder="Pick Up / Truk Crane" value="' + escapeHtml(editingVeh ? (editingVeh.name || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold" /></div>' +
+                '<div class="grid grid-cols-2 gap-2"><div><label class="block font-bold mb-1">Tgl Perolehan</label><input id="vehAcqDate" type="date" value="' + escapeHtml(editingVeh ? (editingVeh.acquisitionDate || todayISO()) : todayISO()) + '" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div><div><label class="block font-bold mb-1">Umur (Bulan)</label><input id="vehLifeMonths" type="number" value="' + escapeHtml(editingVeh ? String(Number(editingVeh.usefulLifeMonths) || 60) : "60") + '" min="1" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div></div>' +
+                '<div class="grid grid-cols-3 gap-2"><div><label class="block font-bold mb-1">STNK Thn</label><input id="vehStnkAnnual" type="date" value="' + escapeHtml(editingVeh ? (editingVeh.stnkAnnualDue || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-2 py-1.5" /></div><div><label class="block font-bold mb-1">STNK 5Th</label><input id="vehStnk5Year" type="date" value="' + escapeHtml(editingVeh ? (editingVeh.stnk5YearDue || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-2 py-1.5" /></div><div><label class="block font-bold mb-1">Jatuh KIR</label><input id="vehKirDue" type="date" value="' + escapeHtml(editingVeh ? (editingVeh.kirDue || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-2 py-1.5" /></div></div>' +
+                '<div class="flex items-center gap-2">' +
+                  '<button type="submit" class="flex-1 py-2.5 rounded-xl ' + (editingVeh ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-700 hover:bg-emerald-800') + ' text-white font-extrabold cursor-pointer">' + (editingVeh ? 'Update Kendaraan' : 'Simpan Kendaraan') + '</button>' +
+                  (editingVeh ? '<button type="button" onclick="cancelEditVehicle()" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-bold text-slate-700 cursor-pointer">Batal</button>' : '') +
+                '</div>' +
               '</form>' +
             '</div>' +
             '<div class="lg:col-span-8 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-3">' +
@@ -7299,18 +7490,60 @@ END $$;`;
     }
 
     function renderHrdView() {
+      const editingEmp = editingEmployeeId
+        ? (state.employees || []).find(function (e) { return e.id === editingEmployeeId; }) || null
+        : null;
+      const editingPay = editingPayrollId
+        ? (state.payrolls || []).find(function (x) { return x.id === editingPayrollId; }) || null
+        : null;
+      const editingPayEmp = editingPay
+        ? (state.employees || []).find(function (e) { return e.id === editingPay.employeeId; }) || null
+        : null;
+      const editingPayOvertime = editingPay
+        ? (typeof editingPay.overtime === "number"
+            ? editingPay.overtime
+            : Math.max(0, (Number(editingPay.grossPay) || 0) - (Number(editingPay.baseTotal) || 0) - (editingPayEmp ? (Number(editingPayEmp.allowance) || 0) : 0)))
+        : 0;
+
       const empOpts = (state.employees || []).map(function (e) {
-        return '<option value="' + escapeHtml(e.id) + '">' + escapeHtml(e.nik) + ' — ' + escapeHtml(e.name) + ' (' + escapeHtml(e.empType || "Bulanan") + ')</option>';
+        const selected = editingPay && editingPay.employeeId === e.id ? ' selected' : '';
+        return '<option value="' + escapeHtml(e.id) + '"' + selected + '>' + escapeHtml(e.nik) + ' — ' + escapeHtml(e.name) + ' (' + escapeHtml(e.empType || "Bulanan") + ')</option>';
       }).join("");
       const firstEmp = (state.employees || [])[0];
-      const defaultRate = firstEmp ? (Number(firstEmp.baseSalary) || 0) : 0;
+      const defaultRate = editingPay
+        ? (Number(editingPay.dailyRate) || 0)
+        : (firstEmp ? (Number(firstEmp.baseSalary) || 0) : 0);
 
       const empRows = (state.employees || []).map(function (e) {
-        return '<tr class="border-b border-slate-100"><td class="py-2 px-3 font-mono font-bold">' + escapeHtml(e.nik) + '</td><td class="py-2 px-3 font-bold">' + escapeHtml(e.name) + '</td><td class="py-2 px-3">' + escapeHtml(e.role) + '</td><td class="py-2 px-3">' + escapeHtml(e.empType || "Bulanan") + '</td><td class="py-2 px-3 text-right font-semibold">' + formatRupiah(e.baseSalary) + '</td><td class="py-2 px-3 text-right">' + formatRupiah(e.allowance) + '</td></tr>';
+        const isEdit = editingEmp && editingEmp.id === e.id;
+        return '<tr class="border-b border-slate-100' + (isEdit ? ' bg-amber-50/70' : '') + '">' +
+          '<td class="py-2 px-3 font-mono font-bold whitespace-nowrap">' + escapeHtml(e.nik) + '</td>' +
+          '<td class="py-2 px-3 font-bold">' + escapeHtml(e.name) + '</td>' +
+          '<td class="py-2 px-3">' + escapeHtml(e.role) + '</td>' +
+          '<td class="py-2 px-3 whitespace-nowrap">' + escapeHtml(e.empType || "Bulanan") + '</td>' +
+          '<td class="py-2 px-3 text-right font-semibold whitespace-nowrap">' + formatRupiah(e.baseSalary) + '</td>' +
+          '<td class="py-2 px-3 text-right whitespace-nowrap">' + formatRupiah(e.allowance) + '</td>' +
+          '<td class="py-2 px-3 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1">' +
+            '<button type="button" onclick="editEmployeeById(\'' + escapeHtml(e.id) + '\')" class="px-2 py-1 rounded bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold cursor-pointer">Edit</button>' +
+            '<button type="button" onclick="deleteEmployeeById(\'' + escapeHtml(e.id) + '\')" class="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer">Hapus</button>' +
+          '</div></td>' +
+        '</tr>';
       }).join("");
 
       const payRows = (state.payrolls || []).map(function (p) {
-        return '<tr class="border-b border-slate-100"><td class="py-2 px-3 font-bold">' + escapeHtml(p.period) + '</td><td class="py-2 px-3 font-bold">' + escapeHtml(p.employeeName) + '</td><td class="py-2 px-3 text-center">' + formatQtyDecimal(p.workDays) + ' hr</td><td class="py-2 px-3 text-right">' + formatRupiah(p.grossPay) + '</td><td class="py-2 px-3 text-right text-rose-700">-' + formatRupiah(p.pph21) + '</td><td class="py-2 px-3 text-right font-black text-emerald-700">' + formatRupiah(p.netPay) + '</td></tr>';
+        const isEdit = editingPay && editingPay.id === p.id;
+        return '<tr class="border-b border-slate-100' + (isEdit ? ' bg-amber-50/70' : '') + '">' +
+          '<td class="py-2 px-3 font-bold whitespace-nowrap">' + escapeHtml(p.period) + '</td>' +
+          '<td class="py-2 px-3 font-bold">' + escapeHtml(p.employeeName) + '</td>' +
+          '<td class="py-2 px-3 text-center whitespace-nowrap">' + formatQtyDecimal(p.workDays) + ' hr</td>' +
+          '<td class="py-2 px-3 text-right whitespace-nowrap">' + formatRupiah(p.grossPay) + '</td>' +
+          '<td class="py-2 px-3 text-right text-rose-700 whitespace-nowrap">-' + formatRupiah(p.pph21) + '</td>' +
+          '<td class="py-2 px-3 text-right font-black text-emerald-700 whitespace-nowrap">' + formatRupiah(p.netPay) + '</td>' +
+          '<td class="py-2 px-3 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1">' +
+            '<button type="button" onclick="editPayrollById(\'' + escapeHtml(p.id) + '\')" class="px-2 py-1 rounded bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold cursor-pointer">Edit</button>' +
+            '<button type="button" onclick="deletePayrollById(\'' + escapeHtml(p.id) + '\')" class="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer">Hapus</button>' +
+          '</div></td>' +
+        '</tr>';
       }).join("");
 
       const kasbonList = state.employeeKasbon || [];
@@ -7360,31 +7593,43 @@ END $$;`;
         '</div>' +
 
         '<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">' +
-          '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-3">' +
-            '<h2 class="text-base font-extrabold text-slate-900">1. Tambah Data Karyawan / Harian Lepas</h2>' +
+          '<div class="rounded-2xl bg-white p-5 border ' + (editingEmp ? 'border-amber-400 ring-2 ring-amber-200/70' : 'border-slate-200/80') + ' shadow-xs space-y-3">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<h2 class="text-base font-extrabold text-slate-900">' + (editingEmp ? '1. Edit Data Karyawan' : '1. Tambah Data Karyawan / Harian Lepas') + '</h2>' +
+              (editingEmp ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Mode Edit</span>' : '') +
+            '</div>' +
             '<form onsubmit="addEmployee(event)" class="space-y-3 text-xs">' +
-              '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">NIK</label><input id="empNik" type="text" placeholder="MJT-004" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" /></div><div><label class="block font-bold mb-1">Status Penggajian</label><select id="empType" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-bold"><option value="Bulanan">Bulanan</option><option value="Harian Lepas (HL)">Harian Lepas (HL)</option></select></div></div>' +
-              '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">Nama Lengkap</label><input id="empName" type="text" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold" /></div><div><label class="block font-bold mb-1">Jabatan / Bagian</label><input id="empRole" type="text" placeholder="Teknisi Rewinding" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div></div>' +
-              '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">Gaji Pokok / Tarif (Rp)</label><input id="empBase" type="number" min="0" value="4000000" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold" /></div><div><label class="block font-bold mb-1">Tunjangan Tetap (Rp)</label><input id="empAllow" type="number" min="0" value="500000" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div></div>' +
-              '<button type="submit" class="w-full py-2.5 rounded-xl bg-slate-900 text-white font-extrabold cursor-pointer">Simpan Data Karyawan</button>' +
+              '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">NIK</label><input id="empNik" type="text" placeholder="MJT-004" value="' + escapeHtml(editingEmp ? (editingEmp.nik || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" /></div><div><label class="block font-bold mb-1">Status Penggajian</label><select id="empType" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-bold"><option value="Bulanan"' + ((!editingEmp || (editingEmp.empType || "Bulanan") === "Bulanan") ? ' selected' : '') + '>Bulanan</option><option value="Harian Lepas (HL)"' + ((editingEmp && editingEmp.empType === "Harian Lepas (HL)") ? ' selected' : '') + '>Harian Lepas (HL)</option></select></div></div>' +
+              '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">Nama Lengkap</label><input id="empName" type="text" required value="' + escapeHtml(editingEmp ? (editingEmp.name || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold" /></div><div><label class="block font-bold mb-1">Jabatan / Bagian</label><input id="empRole" type="text" placeholder="Teknisi Rewinding" value="' + escapeHtml(editingEmp ? (editingEmp.role || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div></div>' +
+              '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">Gaji Pokok / Tarif (Rp)</label><input id="empBase" type="number" min="0" value="' + escapeHtml(editingEmp ? String(Number(editingEmp.baseSalary) || 0) : "4000000") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold" /></div><div><label class="block font-bold mb-1">Tunjangan Tetap (Rp)</label><input id="empAllow" type="number" min="0" value="' + escapeHtml(editingEmp ? String(Number(editingEmp.allowance) || 0) : "500000") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div></div>' +
+              '<div class="flex items-center gap-2">' +
+                '<button type="submit" class="flex-1 py-2.5 rounded-xl ' + (editingEmp ? 'bg-amber-600 hover:bg-amber-700' : 'bg-slate-900 hover:bg-slate-800') + ' text-white font-extrabold cursor-pointer">' + (editingEmp ? 'Update Data Karyawan' : 'Simpan Data Karyawan') + '</button>' +
+                (editingEmp ? '<button type="button" onclick="cancelEditEmployee()" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-bold text-slate-700 cursor-pointer">Batal</button>' : '') +
+              '</div>' +
             '</form>' +
           '</div>' +
 
-          '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-3">' +
-            '<h2 class="text-base font-extrabold text-slate-900">2. Proses Penggajian &amp; Jurnal Beban Gaji (5202)</h2>' +
+          '<div class="rounded-2xl bg-white p-5 border ' + (editingPay ? 'border-amber-400 ring-2 ring-amber-200/70' : 'border-slate-200/80') + ' shadow-xs space-y-3">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<h2 class="text-base font-extrabold text-slate-900">' + (editingPay ? '2. Edit Slip Gaji &amp; Jurnal (5202)' : '2. Proses Penggajian &amp; Jurnal Beban Gaji (5202)') + '</h2>' +
+              (editingPay ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Mode Edit</span>' : '') +
+            '</div>' +
             '<form onsubmit="runPayroll(event)" class="space-y-3 text-xs">' +
-              '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">Pilih Karyawan</label><select id="payEmpSelect" onchange="onPayrollEmployeeChange()" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold">' + empOpts + '</select></div><div><label class="block font-bold mb-1">Periode Bulan</label><input id="payPeriod" type="month" value="' + todayISO().slice(0, 7) + '" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div></div>' +
-              '<div class="grid grid-cols-3 gap-2"><div><label class="block font-bold mb-1">Mode Hitung</label><select id="payCalcMode" onchange="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2 py-2 bg-white"><option value="full">Pokok Penuh</option><option value="divide">Gaji ÷ Hari</option><option value="multiply">Upah × Hari</option></select></div><div><label class="block font-bold mb-1">Nominal (Rp)</label><input id="payDailyRate" type="number" value="' + defaultRate + '" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-bold" /></div><div><label class="block font-bold mb-1">Hari Kerja</label><input id="payWorkDays" type="number" step="0.5" value="1" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-bold" /></div></div>' +
-              '<div class="grid grid-cols-3 gap-2"><div><label class="block font-bold mb-1">Lembur (Rp)</label><input id="payOvertime" type="number" value="0" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div><div><label class="block font-bold mb-1">Pot. Kasbon</label><input id="payDeduction" type="number" value="0" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div><div><label class="block font-bold mb-1">PPh 21 (Rp)</label><input id="payPph21" type="number" value="0" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div></div>' +
+              '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">Pilih Karyawan</label><select id="payEmpSelect" onchange="onPayrollEmployeeChange()" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-semibold">' + empOpts + '</select></div><div><label class="block font-bold mb-1">Periode Bulan</label><input id="payPeriod" type="month" value="' + escapeHtml(editingPay ? (editingPay.period || todayISO().slice(0, 7)) : todayISO().slice(0, 7)) + '" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div></div>' +
+              '<div class="grid grid-cols-3 gap-2"><div><label class="block font-bold mb-1">Mode Hitung</label><select id="payCalcMode" onchange="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2 py-2 bg-white"><option value="full"' + ((!editingPay || editingPay.calcMode === "full") ? ' selected' : '') + '>Pokok Penuh</option><option value="divide"' + ((editingPay && editingPay.calcMode === "divide") ? ' selected' : '') + '>Gaji ÷ Hari</option><option value="multiply"' + ((editingPay && editingPay.calcMode === "multiply") ? ' selected' : '') + '>Upah × Hari</option></select></div><div><label class="block font-bold mb-1">Nominal (Rp)</label><input id="payDailyRate" type="number" value="' + defaultRate + '" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-bold" /></div><div><label class="block font-bold mb-1">Hari Kerja</label><input id="payWorkDays" type="number" step="0.5" value="' + escapeHtml(editingPay ? String(Number(editingPay.workDays) || 1) : "1") + '" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-bold" /></div></div>' +
+              '<div class="grid grid-cols-3 gap-2"><div><label class="block font-bold mb-1">Lembur (Rp)</label><input id="payOvertime" type="number" value="' + escapeHtml(String(editingPayOvertime)) + '" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div><div><label class="block font-bold mb-1">Pot. Kasbon</label><input id="payDeduction" type="number" value="' + escapeHtml(editingPay ? String(Number(editingPay.deduction) || 0) : "0") + '" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div><div><label class="block font-bold mb-1">PPh 21 (Rp)</label><input id="payPph21" type="number" value="' + escapeHtml(editingPay ? String(Number(editingPay.pph21) || 0) : "0") + '" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div></div>' +
               '<div id="payrollCalcPreview" class="rounded-xl bg-slate-100 px-3 py-2 text-[11px] text-slate-700">Preview slip gaji otomatis...</div>' +
-              '<button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold cursor-pointer">Proses Slip Gaji &amp; Jurnal</button>' +
+              '<div class="flex items-center gap-2">' +
+                '<button type="submit" class="flex-1 py-2.5 rounded-xl ' + (editingPay ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-700 hover:bg-emerald-800') + ' text-white font-extrabold cursor-pointer">' + (editingPay ? 'Update Slip Gaji &amp; Jurnal' : 'Proses Slip Gaji &amp; Jurnal') + '</button>' +
+                (editingPay ? '<button type="button" onclick="cancelEditPayroll()" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-bold text-slate-700 cursor-pointer">Batal</button>' : '') +
+              '</div>' +
             '</form>' +
           '</div>' +
         '</div>' +
 
         '<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">' +
-          '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto"><h3 class="text-sm font-extrabold mb-3">Master Karyawan</h3><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">NIK</th><th class="py-2 px-3">Nama</th><th class="py-2 px-3">Jabatan</th><th class="py-2 px-3">Tipe</th><th class="py-2 px-3 text-right">Pokok</th><th class="py-2 px-3 text-right">Tunjangan</th></tr></thead><tbody>' + empRows + '</tbody></table></div>' +
-          '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto"><h3 class="text-sm font-extrabold mb-3">Riwayat Penggajian</h3><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">Periode</th><th class="py-2 px-3">Nama</th><th class="py-2 px-3 text-center">Hari</th><th class="py-2 px-3 text-right">Bruto</th><th class="py-2 px-3 text-right">PPh 21</th><th class="py-2 px-3 text-right">Bersih</th></tr></thead><tbody>' + (payRows || '<tr><td colspan="6" class="py-4 text-center text-slate-400">Belum ada slip gaji diproses.</td></tr>') + '</tbody></table></div>' +
+          '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto"><h3 class="text-sm font-extrabold mb-3">Master Karyawan</h3><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">NIK</th><th class="py-2 px-3">Nama</th><th class="py-2 px-3">Jabatan</th><th class="py-2 px-3">Tipe</th><th class="py-2 px-3 text-right">Pokok</th><th class="py-2 px-3 text-right">Tunjangan</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead><tbody>' + (empRows || '<tr><td colspan="7" class="py-4 text-center text-slate-400">Belum ada data karyawan.</td></tr>') + '</tbody></table></div>' +
+          '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto"><h3 class="text-sm font-extrabold mb-3">Riwayat Penggajian</h3><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">Periode</th><th class="py-2 px-3">Nama</th><th class="py-2 px-3 text-center">Hari</th><th class="py-2 px-3 text-right">Bruto</th><th class="py-2 px-3 text-right">PPh 21</th><th class="py-2 px-3 text-right">Bersih</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead><tbody>' + (payRows || '<tr><td colspan="7" class="py-4 text-center text-slate-400">Belum ada slip gaji diproses.</td></tr>') + '</tbody></table></div>' +
         '</div>' +
 
         '<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">' +
