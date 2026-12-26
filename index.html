@@ -279,7 +279,7 @@
           </div>
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wide text-slate-700 mb-1">NO. PENAWARAN</label>
-            <input id="taxInvQuotationNo" type="text" list="quotationNoList" placeholder="K177/CV.MJT/IV/26" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none" />
+            <input id="taxInvQuotationNo" type="text" list="quotationNoList" onchange="onTaxInvQuotationNoChange(this.value)" oninput="onTaxInvQuotationNoChange(this.value, true)" placeholder="K177/CV.MJT/IV/26" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none" />
             <datalist id="quotationNoList"></datalist>
           </div>
           <div>
@@ -5641,6 +5641,99 @@ END $$;`;
       renderApp();
     }
 
+    function fillTaxInvoiceFromQuotation(q, options) {
+      if (!q) return false;
+      const opts = options || {};
+      const qNoEl = document.getElementById("taxInvQuotationNo");
+      if (qNoEl && !opts.keepQuotationInput) qNoEl.value = q.no || "";
+
+      const kepadaEl = document.getElementById("taxInvKepada");
+      if (kepadaEl) kepadaEl.value = q.customerName || q.kepada || "";
+
+      if (!opts.keepClientSelect) {
+        const sel = document.getElementById("taxInvClientWo");
+        if (sel) {
+          const matchedWo = q.convertedWoNo
+            ? (state.workOrders || []).find(function (w) { return w.woNo === q.convertedWoNo; })
+            : null;
+          if (matchedWo && sel.querySelector('option[value="WO|' + matchedWo.id + '"]')) {
+            sel.value = "WO|" + matchedWo.id;
+          } else if (q.customerId && sel.querySelector('option[value="CUST|' + q.customerId + '"]')) {
+            sel.value = "CUST|" + q.customerId;
+          }
+        }
+      }
+
+      const normItems = (Array.isArray(q.items) ? q.items : []).map(function (it) {
+        return typeof normalizeQuotationItem === "function" ? normalizeQuotationItem(it) : it;
+      });
+      if (normItems.length > 0) {
+        taxModalGroups = normItems.map(function (it) {
+          const lines = (Array.isArray(it.lines) && it.lines.length > 0)
+            ? it.lines.map(function (ln) {
+                return {
+                  kind: ln.kind === "Jasa" ? "Jasa" : "Material",
+                  desc: String(ln.desc || (ln.kind === "Jasa" ? "Jasa" : "Material")),
+                  qty: Number(ln.qty) >= 0 ? Number(ln.qty) : 1,
+                  unit: String(ln.unit || ""),
+                  price: Number(ln.price) || 0
+                };
+              })
+            : [{ kind: "Material", desc: "Material", qty: 1, unit: "", price: 0 }];
+          return {
+            title: String(it.desc || q.subject || ""),
+            code: String(it.code || ""),
+            lines: lines
+          };
+        });
+      }
+
+      if (currentInvoiceTaxMode !== "PERSONAL") {
+        const ppnSel = document.getElementById("taxInvPpnRate");
+        if (ppnSel) {
+          const qRate = Number(q.ppnRate);
+          if (qRate === 0) ppnSel.value = "0";
+          else if (qRate === 12) ppnSel.value = "12";
+          else ppnSel.value = "11";
+        }
+        const pphChk = document.getElementById("taxInvApplyPph2");
+        if (pphChk) {
+          pphChk.checked = q.applyPph23 !== undefined
+            ? Boolean(q.applyPph23)
+            : (Number(q.pph23) || 0) > 0;
+        }
+      }
+
+      renderTaxModalRows();
+      recalcTaxInvoiceModal();
+      return true;
+    }
+
+    function onTaxInvQuotationNoChange(val, silentIfMissing) {
+      const qNo = String(val || "").trim().toLowerCase();
+      if (!qNo) return;
+      const q = (state.quotations || []).find(function (item) {
+        return String(item.no || "").trim().toLowerCase() === qNo;
+      });
+      if (!q) return;
+      if (silentIfMissing && !q.items) return;
+      fillTaxInvoiceFromQuotation(q, { keepQuotationInput: true });
+      if (!silentIfMissing && typeof showToast === "function") {
+        showToast("Rincian penawaran " + q.no + " berhasil dimuat otomatis ke Invoice.");
+      }
+    }
+
+    function createInvoiceFromQuotationById(qId) {
+      const q = (state.quotations || []).find(function (item) { return item.id === qId; });
+      if (!q) {
+        showToast("Data penawaran tidak ditemukan.");
+        return;
+      }
+      openInvoiceTaxModal("TAX");
+      fillTaxInvoiceFromQuotation(q);
+      showToast("Data penawaran " + q.no + " siap dijadikan Invoice.");
+    }
+
     function onTaxInvClientWoChange() {
       const val = String((document.getElementById("taxInvClientWo") || {}).value || "");
       if (!val) return;
@@ -5649,6 +5742,14 @@ END $$;`;
         const wo = (state.workOrders || []).find(function (w) { return w.id === parts[1]; });
         if (wo) {
           document.getElementById("taxInvKepada").value = wo.customerName || "";
+          const linkedQ = (state.quotations || []).find(function (q) {
+            return q && q.convertedWoNo && q.convertedWoNo === wo.woNo;
+          });
+          if (linkedQ) {
+            fillTaxInvoiceFromQuotation(linkedQ, { keepClientSelect: true });
+            showToast("Rincian otomatis diambil dari Penawaran " + linkedQ.no + ".");
+            return;
+          }
           const woIssues = (state.stockIssueLogs || []).filter(function (iss) { return iss.woNo === wo.woNo; });
           if (taxModalGroups.length === 1 && !taxModalGroups[0].title) {
             const matSellSum = woIssues.reduce(function (s, iss) {
@@ -8993,6 +9094,7 @@ END $$;`;
               '</select>' +
             '</td>' +
             '<td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1">' +
+              '<button type="button" onclick="createInvoiceFromQuotationById(\'' + escapeHtml(q.id) + '\')" class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer">→ Invoice</button>' +
               '<button type="button" onclick="printQuotationById(\'' + escapeHtml(q.id) + '\')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-700 text-white text-[11px] font-bold cursor-pointer">Cetak</button>' +
               (!q.convertedWoNo ? '<button type="button" onclick="convertQuotationToWorkOrder(\'' + escapeHtml(q.id) + '\')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">Jadikan WO</button>' : '') +
               '<button type="button" onclick="editQuotationById(\'' + escapeHtml(q.id) + '\')" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-bold cursor-pointer">Edit</button>' +
