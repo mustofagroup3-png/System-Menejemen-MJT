@@ -1178,6 +1178,10 @@ END $$;`;
           npwp: "02.845.192.4-602.000",
           bankInfo: "Transfer A/n. Mustofa Dzainuri — Bank BCA : 0501199515",
           logoDataUrl: "",
+          signerName: "MUSTOFA DZAINURI",
+          signerCity: "Wringinanom",
+          signatureDataUrl: "",
+          stampDataUrl: "",
           marqueeText: "Selamat Datang di Sistem Manajemen Terintegrasi CV. Mustofa Jaya Teknik • Database Cloud Supabase Per Departemen Aktif • Cek Akurasi Jurnal, Pajak & Stok Gudang Secara Berkala"
         },
         users: [
@@ -1431,6 +1435,7 @@ END $$;`;
     let invoiceDueFilter = "ALL";
     let quotationEditingId = null;
     let quotationDraftItems = [{ desc: "", matQty: 1, matPrice: 0, svcQty: 1, svcPrice: 0 }];
+    let quotationDraftPhotos = [];
     let taxPeriodTab = "monthly";
     let taxSelectedMonth = todayISO().slice(0, 7);
     let taxSelectedYear = todayISO().slice(0, 4);
@@ -8419,6 +8424,37 @@ END $$;`;
       renderApp();
     }
 
+    function addThrSaving(event) {
+      if (event) event.preventDefault();
+      const month = String((document.getElementById("thrSavMonth") || {}).value || todayISO().slice(0, 7)).trim();
+      const amount = Math.round(Number((document.getElementById("thrSavAmount") || {}).value) || 0);
+      const note = String((document.getElementById("thrSavNote") || {}).value || "Sisihan tabungan THR bulanan").trim();
+      if (amount <= 0) {
+        showToast("Nominal setoran tabungan THR harus lebih dari 0.");
+        return;
+      }
+      if (!Array.isArray(state.thrSavings)) state.thrSavings = [];
+      state.thrSavings.unshift({
+        id: "TSAV-" + String(Date.now()).slice(-5) + "-" + String(Math.floor(Math.random() * 90 + 10)),
+        date: todayISO(),
+        month: month,
+        amount: amount,
+        note: note
+      });
+      persistLocalState({ immediateCloud: true });
+      showToast("Setoran tabungan THR " + month + " (" + formatRupiah(amount) + ") dicatat (aman, non-jurnal).");
+      renderApp();
+    }
+
+    function deleteThrSaving(id) {
+      const rec = (state.thrSavings || []).find(function (x) { return x.id === id; });
+      if (!rec) return;
+      if (!confirm("Hapus setoran tabungan THR " + (rec.month || "") + " (" + formatRupiah(rec.amount) + ")?")) return;
+      state.thrSavings = (state.thrSavings || []).filter(function (x) { return x.id !== id; });
+      persistLocalState({ immediateCloud: true });
+      renderApp();
+    }
+
     function printThrList() {
       const list = (state.thrRecords || []).slice();
       if (!list.length) {
@@ -8924,6 +8960,24 @@ END $$;`;
         (function () {
           const thrList = state.thrRecords || [];
           const totalThrAll = thrList.reduce(function (s, r) { return s + (Math.round(Number(r.totalThr) || 0)); }, 0);
+          const estAnnualThr = (state.employees || []).reduce(function (s, e) {
+            const isHL = e.empType === "Harian Lepas (HL)";
+            return s + Math.round((Number(e.baseSalary) || 0) * (isHL ? 26 : 1));
+          }, 0);
+          const targetThrBasis = totalThrAll > 0 ? totalThrAll : estAnnualThr;
+          const monthlySaveTarget = Math.round(targetThrBasis / 12);
+          const thrSavingsList = state.thrSavings || [];
+          const totalThrSaved = thrSavingsList.reduce(function (s, x) { return s + Math.round(Number(x.amount) || 0); }, 0);
+          const thrSaveRemaining = Math.max(0, targetThrBasis - totalThrSaved);
+          const thrSavePct = targetThrBasis > 0 ? Math.min(100, Math.round((totalThrSaved / targetThrBasis) * 100)) : 0;
+          const thrSavRows = thrSavingsList.map(function (x) {
+            return '<tr class="border-b border-emerald-100/70">' +
+              '<td class="py-1.5 px-2.5 font-bold whitespace-nowrap">' + escapeHtml(x.month || x.date || "-") + '</td>' +
+              '<td class="py-1.5 px-2.5 text-slate-600">' + escapeHtml(x.note || "-") + '</td>' +
+              '<td class="py-1.5 px-2.5 text-right font-black text-emerald-700 whitespace-nowrap">' + formatRupiah(x.amount || 0) + '</td>' +
+              '<td class="py-1.5 px-2.5 text-right"><button type="button" onclick="deleteThrSaving(\'' + escapeHtml(x.id) + '\')" class="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button></td>' +
+            '</tr>';
+          }).join("");
           const firstThrBase = firstEmp ? Math.round((Number(firstEmp.baseSalary) || 0) * (firstEmp.empType === "Harian Lepas (HL)" ? 26 : 1)) : 0;
           const thrRows = thrList.map(function (r) {
             const isPaid = r.status === "Sudah Dibayar";
@@ -8973,6 +9027,23 @@ END $$;`;
                 '<thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">Periode</th><th class="py-2 px-3">Karyawan</th><th class="py-2 px-3 text-center">Masa Kerja</th><th class="py-2 px-3 text-right">Dasar/Bln</th><th class="py-2 px-3 text-right">Total THR</th><th class="py-2 px-3 text-center">Status</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead>' +
                 '<tbody>' + (thrRows || '<tr><td colspan="7" class="py-6 text-center text-slate-400">Belum ada daftar THR. Pilih karyawan di atas lalu klik <strong>+ Simpan ke Daftar THR</strong>.</td></tr>') + '</tbody>' +
               '</table>' +
+            '</div>' +
+            '<div class="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2.5">' +
+              '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                '<div><div class="text-xs font-extrabold text-emerald-900">Metode Nabung Bulanan THR (Cadangan &divide; 12 Bulan)</div><div class="text-[10px] text-emerald-800">Basis target ' + (totalThrAll > 0 ? 'dari Daftar THR tersimpan' : 'estimasi seluruh Master Karyawan') + ': <strong>' + formatRupiah(targetThrBasis) + '</strong> &divide; 12 = <strong>' + formatRupiah(monthlySaveTarget) + '/bulan</strong></div></div>' +
+                '<div class="flex flex-wrap items-center gap-2 text-[11px] font-extrabold">' +
+                  '<span class="px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-emerald-800">Terkumpul: ' + formatRupiah(totalThrSaved) + ' (' + thrSavePct + '%)</span>' +
+                  '<span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">Kurang: ' + formatRupiah(thrSaveRemaining) + '</span>' +
+                '</div>' +
+              '</div>' +
+              '<div class="w-full h-2.5 rounded-full bg-white border border-emerald-200 overflow-hidden"><div class="h-full bg-emerald-600 transition-all" style="width:' + thrSavePct + '%"></div></div>' +
+              '<form onsubmit="addThrSaving(event)" class="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end text-xs">' +
+                '<div><label class="block text-[10px] font-bold text-emerald-900 mb-0.5">Bulan</label><input id="thrSavMonth" type="month" required value="' + todayISO().slice(0, 7) + '" class="w-full rounded-lg border border-emerald-300 bg-white px-2 py-1.5" /></div>' +
+                '<div><label class="block text-[10px] font-bold text-emerald-900 mb-0.5">Setor (Rp)</label><input id="thrSavAmount" type="number" min="1" required value="' + monthlySaveTarget + '" class="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-bold" /></div>' +
+                '<div class="sm:col-span-3"><label class="block text-[10px] font-bold text-emerald-900 mb-0.5">Keterangan / Rekening Tujuan</label><input id="thrSavNote" type="text" placeholder="Contoh: Tabungan BCA khusus THR" class="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5" /></div>' +
+                '<div><button type="submit" class="w-full py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer">+ Nabung THR</button></div>' +
+              '</form>' +
+              (thrSavRows ? '<div class="overflow-x-auto bg-white rounded-lg border border-emerald-200"><table class="w-full text-[11px] text-left"><thead class="bg-emerald-100/60 text-[10px] uppercase"><tr><th class="py-1.5 px-2.5">Bulan</th><th class="py-1.5 px-2.5">Keterangan</th><th class="py-1.5 px-2.5 text-right">Nominal</th><th class="py-1.5 px-2.5 text-right">Aksi</th></tr></thead><tbody>' + thrSavRows + '</tbody></table></div>' : '') +
             '</div>' +
           '</div>';
         })() +
@@ -9979,9 +10050,183 @@ END $$;`;
       if (picEl && cust.pic) picEl.value = cust.pic;
     }
 
+    function compressQuotationPhotoFile(file, maxWidth, quality) {
+      return new Promise(function (resolve, reject) {
+        const reader = new FileReader();
+        reader.onerror = function () { reject(new Error("Gagal membaca file foto.")); };
+        reader.onload = function (ev) {
+          const img = new Image();
+          img.onerror = function () { reject(new Error("File bukan gambar yang valid.")); };
+          img.onload = function () {
+            const targetW = img.width > maxWidth ? maxWidth : img.width;
+            const scale = targetW / (img.width || 1);
+            const targetH = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = targetW;
+            canvas.height = targetH;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, targetW, targetH);
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+            resolve(canvas.toDataURL("image/jpeg", quality));
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function handleQuotationPhotoUpload(input) {
+      if (!input || !input.files || input.files.length === 0) return;
+      const files = Array.prototype.slice.call(input.files);
+      const maxPhotos = 12;
+      const remaining = maxPhotos - quotationDraftPhotos.length;
+      if (remaining <= 0) {
+        showToast("Maksimal " + maxPhotos + " foto kerusakan per penawaran.");
+        input.value = "";
+        return;
+      }
+      const selected = files.slice(0, remaining);
+      let added = 0;
+      Promise.all(selected.map(function (f) {
+        if (!String(f.type || "").startsWith("image/")) return Promise.resolve(null);
+        return compressQuotationPhotoFile(f, 960, 0.72)
+          .then(function (dataUrl) {
+            return { dataUrl: dataUrl, caption: "" };
+          })
+          .catch(function () { return null; });
+      })).then(function (results) {
+        results.forEach(function (item) {
+          if (item && item.dataUrl) {
+            quotationDraftPhotos.push(item);
+            added++;
+          }
+        });
+        input.value = "";
+        if (added > 0) {
+          showToast(added + " foto kerusakan berhasil ditambahkan (otomatis dikompres).");
+          renderApp();
+        } else {
+          showToast("Tidak ada file gambar valid yang dipilih.");
+        }
+      });
+    }
+
+    function removeQuotationPhoto(idx) {
+      if (idx < 0 || idx >= quotationDraftPhotos.length) return;
+      quotationDraftPhotos.splice(idx, 1);
+      renderApp();
+    }
+
+    function updateQuotationPhotoCaption(idx, val) {
+      if (!quotationDraftPhotos[idx]) return;
+      quotationDraftPhotos[idx].caption = String(val || "");
+    }
+
+    function handleBrandSignatureUpload(input) {
+      if (!input || !input.files || !input.files[0]) return;
+      const file = input.files[0];
+      if (!String(file.type || "").startsWith("image/")) {
+        showToast("Pilih file gambar PNG atau JPG untuk tanda tangan / stempel.");
+        input.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = function () { showToast("Gagal membaca file tanda tangan."); input.value = ""; };
+      reader.onload = function (ev) {
+        const img = new Image();
+        img.onerror = function () { showToast("File bukan gambar yang valid."); input.value = ""; };
+        img.onload = function () {
+          const maxW = 480;
+          const targetW = img.width > maxW ? maxW : img.width;
+          const scale = targetW / (img.width || 1);
+          const targetH = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          ctx.clearRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const isPng = String(file.type || "").toLowerCase().indexOf("png") !== -1;
+          const dataUrl = isPng ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.85);
+          if (!state.brand) state.brand = {};
+          state.brand.signatureDataUrl = dataUrl;
+          input.value = "";
+          persistLocalState({ immediateCloud: true });
+          showToast("Tanda tangan & stempel berhasil disimpan untuk semua penawaran.");
+          renderApp();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function handleBrandStampUpload(input) {
+      if (!input || !input.files || !input.files[0]) return;
+      const file = input.files[0];
+      if (!String(file.type || "").startsWith("image/")) {
+        showToast("Pilih file gambar PNG atau JPG untuk stempel.");
+        input.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = function () { showToast("Gagal membaca file stempel."); input.value = ""; };
+      reader.onload = function (ev) {
+        const img = new Image();
+        img.onerror = function () { showToast("File bukan gambar yang valid."); input.value = ""; };
+        img.onload = function () {
+          const maxW = 480;
+          const targetW = img.width > maxW ? maxW : img.width;
+          const scale = targetW / (img.width || 1);
+          const targetH = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          ctx.clearRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const isPng = String(file.type || "").toLowerCase().indexOf("png") !== -1;
+          const dataUrl = isPng ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.85);
+          if (!state.brand) state.brand = {};
+          state.brand.stampDataUrl = dataUrl;
+          input.value = "";
+          persistLocalState({ immediateCloud: true });
+          showToast("Foto stempel berhasil disimpan untuk semua penawaran.");
+          renderApp();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function removeBrandStamp() {
+      if (!confirm("Hapus foto stempel dari cetakan penawaran?")) return;
+      if (!state.brand) state.brand = {};
+      state.brand.stampDataUrl = "";
+      persistLocalState({ immediateCloud: true });
+      showToast("Foto stempel dihapus.");
+      renderApp();
+    }
+
+    function removeBrandSignature() {
+      if (!confirm("Hapus foto tanda tangan dari cetakan penawaran?")) return;
+      if (!state.brand) state.brand = {};
+      state.brand.signatureDataUrl = "";
+      persistLocalState({ immediateCloud: true });
+      showToast("Foto tanda tangan dihapus.");
+      renderApp();
+    }
+
+    function updateQuotationSignerSetting(field, val) {
+      if (!state.brand) state.brand = {};
+      state.brand[field] = String(val || "").trim();
+      persistLocalState({ immediateCloud: false });
+    }
+
     function resetQuotationForm() {
       quotationEditingId = null;
       quotationDraftItems = [defaultQuotationDraftItem()];
+      quotationDraftPhotos = [];
       renderApp();
     }
 
@@ -9992,6 +10237,11 @@ END $$;`;
       quotationDraftItems = (Array.isArray(q.items) && q.items.length > 0)
         ? q.items.map(normalizeQuotationItem)
         : [{ desc: "", matQty: 1, matPrice: 0, svcQty: 1, svcPrice: 0 }];
+      quotationDraftPhotos = Array.isArray(q.damagePhotos)
+        ? q.damagePhotos.map(function (p) {
+            return { dataUrl: String((p && p.dataUrl) || ""), caption: String((p && p.caption) || "") };
+          }).filter(function (p) { return p.dataUrl; })
+        : [];
       renderApp();
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -10057,6 +10307,12 @@ END $$;`;
 
       if (!Array.isArray(state.quotations)) state.quotations = [];
 
+      const cleanPhotos = (Array.isArray(quotationDraftPhotos) ? quotationDraftPhotos : [])
+        .map(function (p) {
+          return { dataUrl: String((p && p.dataUrl) || ""), caption: String((p && p.caption) || "").trim() };
+        })
+        .filter(function (p) { return p.dataUrl; });
+
       if (quotationEditingId) {
         const idx = state.quotations.findIndex(function (x) { return x.id === quotationEditingId; });
         if (idx !== -1) {
@@ -10065,7 +10321,7 @@ END $$;`;
             customerId: customerId, customerName: customerName, picName: picName,
             salesName: salesName, ppnRate: ppnRate, pph23Enabled: pph23Enabled,
             matTotal: matTotal, svcTotal: svcTotal, dpp: dpp, ppn: ppn, pph23: pph23, total: total,
-            status: status, notes: notes, items: validItems
+            status: status, notes: notes, items: validItems, damagePhotos: cleanPhotos
           });
         }
         showToast("Penawaran " + no + " berhasil diperbarui!");
@@ -10076,7 +10332,7 @@ END $$;`;
           customerId: customerId, customerName: customerName, picName: picName,
           salesName: salesName, ppnRate: ppnRate, pph23Enabled: pph23Enabled,
           matTotal: matTotal, svcTotal: svcTotal, dpp: dpp, ppn: ppn, pph23: pph23, total: total,
-          status: status, notes: notes, items: validItems,
+          status: status, notes: notes, items: validItems, damagePhotos: cleanPhotos,
           convertedWoNo: ""
         });
         showToast("Penawaran " + no + " berhasil disimpan!");
@@ -10084,6 +10340,7 @@ END $$;`;
 
       quotationEditingId = null;
       quotationDraftItems = [defaultQuotationDraftItem()];
+      quotationDraftPhotos = [];
       persistLocalState({ immediateCloud: true });
       renderApp();
     }
@@ -10105,6 +10362,7 @@ END $$;`;
       if (quotationEditingId === qId) {
         quotationEditingId = null;
         quotationDraftItems = [defaultQuotationDraftItem()];
+        quotationDraftPhotos = [];
       }
       persistLocalState({ immediateCloud: true });
       showToast("Penawaran " + q.no + " dihapus.");
@@ -10237,6 +10495,61 @@ END $$;`;
           '</table>' +
 
           notesHtml +
+
+          '<div class="mt-5 text-[12px] leading-relaxed text-black">' +
+            'Demikian lampiran penawaran dari kami, atas perhatian dan kerjasamanya kami ucapkan terima kasih.' +
+          '</div>' +
+
+          (function () {
+            const brandObj = state.brand || {};
+            const cityLabel = brandObj.signerCity || "Wringinanom";
+            const signerLabel = brandObj.signerName || "MUSTOFA DZAINURI";
+            const companyLabel = brandObj.name || "CV. MUSTOFA JAYA TEKNIK";
+            const sigDataUrl = brandObj.signatureDataUrl || "";
+            const stampDataUrl = brandObj.stampDataUrl || "";
+            let formattedIndoDate = q.date || "";
+            if (q.date) {
+              const dt = new Date(q.date + "T00:00:00");
+              if (!isNaN(dt.getTime())) {
+                formattedIndoDate = dt.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+              }
+            }
+            let sigAreaHtml = '<div style="height: 74px;"></div>';
+            if (sigDataUrl && stampDataUrl) {
+              sigAreaHtml =
+                '<div class="relative mx-auto flex items-center justify-center" style="height: 92px; width: 230px;">' +
+                  '<img src="' + escapeHtml(stampDataUrl) + '" alt="Stempel" class="object-contain pointer-events-none" style="position: absolute; left: 4px; top: 50%; transform: translateY(-50%); height: 84px; max-width: 135px; mix-blend-mode: multiply; opacity: 0.92;" />' +
+                  '<img src="' + escapeHtml(sigDataUrl) + '" alt="Tanda Tangan" class="object-contain relative z-10" style="height: 82px; max-width: 190px; mix-blend-mode: multiply;" />' +
+                '</div>';
+            } else if (sigDataUrl) {
+              sigAreaHtml = '<div class="my-1 flex items-center justify-center"><img src="' + escapeHtml(sigDataUrl) + '" alt="Tanda Tangan" class="object-contain mx-auto" style="height: 84px; max-width: 220px; mix-blend-mode: multiply;" /></div>';
+            } else if (stampDataUrl) {
+              sigAreaHtml = '<div class="my-1 flex items-center justify-center"><img src="' + escapeHtml(stampDataUrl) + '" alt="Stempel" class="object-contain mx-auto" style="height: 84px; max-width: 200px; mix-blend-mode: multiply; opacity: 0.92;" /></div>';
+            }
+            return '<div class="mt-6 flex justify-end" style="page-break-inside: avoid;">' +
+              '<div class="text-center text-[12px] leading-snug text-black min-w-[240px]">' +
+                '<div>' + escapeHtml(cityLabel) + ', ' + escapeHtml(formattedIndoDate) + '</div>' +
+                '<div class="mt-0.5">Hormat Kami,</div>' +
+                '<div class="font-bold uppercase mt-0.5">' + escapeHtml(companyLabel) + '</div>' +
+                sigAreaHtml +
+                '<div class="font-bold uppercase underline underline-offset-4 tracking-wide">' + escapeHtml(signerLabel) + '</div>' +
+              '</div>' +
+            '</div>';
+          })() +
+
+          ((Array.isArray(q.damagePhotos) && q.damagePhotos.filter(function (p) { return p && p.dataUrl; }).length > 0)
+            ? '<div class="mt-5 pt-3 border-t border-black" style="page-break-inside: avoid;">' +
+                '<div class="text-[11.5px] font-bold uppercase mb-2">Lampiran Foto Kerusakan Motor / Dinamo</div>' +
+                '<div class="grid grid-cols-2 gap-3">' +
+                  q.damagePhotos.filter(function (p) { return p && p.dataUrl; }).map(function (p, pIdx) {
+                    return '<div class="border border-black p-1.5 text-center" style="page-break-inside: avoid;">' +
+                      '<img src="' + escapeHtml(p.dataUrl) + '" alt="Foto Kerusakan ' + (pIdx + 1) + '" class="w-full object-contain mx-auto" style="max-height: 220px;" />' +
+                      '<div class="text-[10.5px] text-black mt-1">' + escapeHtml(p.caption || ("Foto Kerusakan #" + (pIdx + 1))) + '</div>' +
+                    '</div>';
+                  }).join("") +
+                '</div>' +
+              '</div>'
+            : '') +
         '</div>';
       openPrintModal("Cetak Penawaran " + q.no, html);
     }
@@ -10335,7 +10648,7 @@ END $$;`;
             '<td class="py-2.5 px-3 font-mono font-bold text-xs text-slate-900 whitespace-nowrap">' + escapeHtml(q.no) + (q.convertedWoNo ? '<div class="text-[10px] font-sans text-emerald-700">&rarr; ' + escapeHtml(q.convertedWoNo) + '</div>' : '') + '</td>' +
             '<td class="py-2.5 px-3 text-xs text-slate-600 whitespace-nowrap">' + escapeHtml(q.date) + '</td>' +
             '<td class="py-2.5 px-3 text-xs"><div class="font-bold text-slate-900">' + escapeHtml(q.customerName) + '</div>' + (q.picName ? '<div class="text-[10px] text-slate-500">Up. ' + escapeHtml(q.picName.replace(/^Up\.?\s*/i, "")) + '</div>' : '') + '</td>' +
-            '<td class="py-2.5 px-3 text-xs text-slate-700 max-w-[240px]">' + escapeHtml(itemLabel) + '</td>' +
+            '<td class="py-2.5 px-3 text-xs text-slate-700 max-w-[240px]">' + escapeHtml(itemLabel) + ((Array.isArray(q.damagePhotos) && q.damagePhotos.length > 0) ? '<div class="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700 text-[10px] font-bold">&#128247; ' + q.damagePhotos.length + ' foto kerusakan</div>' : '') + '</td>' +
             '<td class="py-2.5 px-3 text-right text-xs font-extrabold text-slate-900 whitespace-nowrap">' + formatRupiah(q.total || 0) + '</td>' +
             '<td class="py-2.5 px-3 text-center whitespace-nowrap">' +
               '<select onchange="updateQuotationStatus(\'' + escapeHtml(q.id) + '\', this.value)" class="px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ' + statusBadge(q.status) + '">' +
@@ -10406,6 +10719,92 @@ END $$;`;
               '<button type="button" onclick="addQuotationItemRow()" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">+ Tambah Unit</button>' +
             '</div>' +
             '<div class="space-y-2">' + draftRowsHtml + '</div>' +
+          '</div>' +
+
+          '<div class="space-y-2 pt-2 border-t border-slate-100">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div>' +
+                '<div class="text-xs font-black text-slate-800 uppercase tracking-wide">Foto Kerusakan Motor / Dinamo (Opsional)</div>' +
+                '<p class="text-[11px] text-slate-500">Lampirkan foto nameplate, lilitan terbakar, bearing/as rusak, dll. Otomatis dikompres agar ringan &amp; tampil di cetakan penawaran.</p>' +
+              '</div>' +
+              '<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold cursor-pointer shrink-0">' +
+                '<span>&#128247; Tambah Foto (' + quotationDraftPhotos.length + '/12)</span>' +
+                '<input type="file" accept="image/*" multiple onchange="handleQuotationPhotoUpload(this)" class="hidden" />' +
+              '</label>' +
+            '</div>' +
+            (quotationDraftPhotos.length > 0
+              ? '<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-1">' +
+                  quotationDraftPhotos.map(function (p, pIdx) {
+                    return '<div class="rounded-xl border border-slate-200 bg-slate-50 p-2 space-y-1.5 relative">' +
+                      '<button type="button" onclick="removeQuotationPhoto(' + pIdx + ')" title="Hapus foto" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center cursor-pointer shadow">&times;</button>' +
+                      '<img src="' + escapeHtml(p.dataUrl) + '" alt="Foto ' + (pIdx + 1) + '" class="w-full h-28 object-cover rounded-lg border border-slate-200 bg-white" />' +
+                      '<input type="text" value="' + escapeHtml(p.caption || "") + '" oninput="updateQuotationPhotoCaption(' + pIdx + ', this.value)" placeholder="Keterangan (mis: Lilitan terbakar)" class="w-full px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px]" />' +
+                    '</div>';
+                  }).join("") +
+                '</div>'
+              : '<div class="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3 py-3 text-center text-[11px] text-slate-500">Belum ada foto kerusakan dilampirkan.</div>') +
+          '</div>' +
+
+          '<div class="space-y-3 pt-2 border-t border-slate-100">' +
+            '<div>' +
+              '<div class="text-xs font-black text-slate-800 uppercase tracking-wide">Tanda Tangan &amp; Stempel Surat Penawaran</div>' +
+              '<p class="text-[11px] text-slate-500">Upload <strong>foto stempel</strong> dan <strong>foto tanda tangan</strong> secara terpisah (atau salah satu jika sudah digabung). Tersimpan otomatis di semua surat penawaran.</p>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">' +
+              '<div><label class="block font-bold text-slate-700 mb-1">Kota</label><input type="text" value="' + escapeHtml((state.brand && state.brand.signerCity) || "Wringinanom") + '" oninput="updateQuotationSignerSetting(\'signerCity\', this.value)" placeholder="Wringinanom" class="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white" /></div>' +
+              '<div><label class="block font-bold text-slate-700 mb-1">Nama Penandatangan</label><input type="text" value="' + escapeHtml((state.brand && state.brand.signerName) || "MUSTOFA DZAINURI") + '" oninput="updateQuotationSignerSetting(\'signerName\', this.value)" placeholder="MUSTOFA DZAINURI" class="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white uppercase font-semibold" /></div>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">' +
+              '<div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">' +
+                '<div class="flex items-center justify-between gap-2">' +
+                  '<span class="font-bold text-slate-800">1. Foto Stempel</span>' +
+                  '<div class="flex items-center gap-1">' +
+                    '<label class="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-bold cursor-pointer">' +
+                      '<span>' + ((state.brand && state.brand.stampDataUrl) ? 'Ganti' : 'Upload') + '</span>' +
+                      '<input type="file" accept="image/*" onchange="handleBrandStampUpload(this)" class="hidden" />' +
+                    '</label>' +
+                    ((state.brand && state.brand.stampDataUrl) ? '<button type="button" onclick="removeBrandStamp()" class="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer">&times;</button>' : '') +
+                  '</div>' +
+                '</div>' +
+                '<div class="flex items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white h-20 p-1">' +
+                  ((state.brand && state.brand.stampDataUrl)
+                    ? '<img src="' + escapeHtml(state.brand.stampDataUrl) + '" alt="Preview Stempel" class="max-h-16 object-contain" style="mix-blend-mode: multiply;" />'
+                    : '<span class="text-[11px] text-slate-400">Belum ada foto stempel</span>') +
+                '</div>' +
+              '</div>' +
+              '<div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">' +
+                '<div class="flex items-center justify-between gap-2">' +
+                  '<span class="font-bold text-slate-800">2. Foto Tanda Tangan</span>' +
+                  '<div class="flex items-center gap-1">' +
+                    '<label class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold cursor-pointer">' +
+                      '<span>' + ((state.brand && state.brand.signatureDataUrl) ? 'Ganti' : 'Upload') + '</span>' +
+                      '<input type="file" accept="image/*" onchange="handleBrandSignatureUpload(this)" class="hidden" />' +
+                    '</label>' +
+                    ((state.brand && state.brand.signatureDataUrl) ? '<button type="button" onclick="removeBrandSignature()" class="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer">&times;</button>' : '') +
+                  '</div>' +
+                '</div>' +
+                '<div class="flex items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white h-20 p-1">' +
+                  ((state.brand && state.brand.signatureDataUrl)
+                    ? '<img src="' + escapeHtml(state.brand.signatureDataUrl) + '" alt="Preview TTD" class="max-h-16 object-contain" style="mix-blend-mode: multiply;" />'
+                    : '<span class="text-[11px] text-slate-400">Belum ada foto TTD</span>') +
+                '</div>' +
+              '</div>' +
+              '<div class="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-1.5">' +
+                '<div class="font-bold text-emerald-900">Pratinjau Gabungan (Saat Cetak)</div>' +
+                '<div class="relative flex items-center justify-center rounded-lg border border-emerald-200 bg-white h-20 overflow-hidden">' +
+                  (((state.brand && state.brand.stampDataUrl) && (state.brand && state.brand.signatureDataUrl))
+                    ? '<div class="relative flex items-center justify-center" style="height: 68px; width: 170px;">' +
+                        '<img src="' + escapeHtml(state.brand.stampDataUrl) + '" alt="Stempel" class="object-contain pointer-events-none" style="position: absolute; left: 2px; top: 50%; transform: translateY(-50%); height: 60px; max-width: 100px; mix-blend-mode: multiply; opacity: 0.92;" />' +
+                        '<img src="' + escapeHtml(state.brand.signatureDataUrl) + '" alt="TTD" class="object-contain relative z-10" style="height: 60px; max-width: 140px; mix-blend-mode: multiply;" />' +
+                      '</div>'
+                    : ((state.brand && state.brand.signatureDataUrl)
+                      ? '<img src="' + escapeHtml(state.brand.signatureDataUrl) + '" alt="TTD" class="max-h-16 object-contain" style="mix-blend-mode: multiply;" />'
+                      : ((state.brand && state.brand.stampDataUrl)
+                        ? '<img src="' + escapeHtml(state.brand.stampDataUrl) + '" alt="Stempel" class="max-h-16 object-contain" style="mix-blend-mode: multiply; opacity: 0.92;" />'
+                        : '<span class="text-[11px] text-slate-400">Ruang kosong TTD manual</span>'))) +
+                '</div>' +
+              '</div>' +
+            '</div>' +
           '</div>' +
 
           '<div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-100">' +
@@ -10711,6 +11110,7 @@ END $$;`;
     function applyRewindingEstimateToQuotation(payload) {
       if (!payload || typeof payload !== "object") return;
       editingQuotationId = null;
+      quotationDraftPhotos = [];
       quotationDraftItems = [
         {
           desc: String(payload.unitSpec || "").trim(),
