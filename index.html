@@ -5520,6 +5520,7 @@ END $$;`;
       const empType = String((document.getElementById("empType") || {}).value || "Bulanan");
       const baseSalary = Number(document.getElementById("empBase").value) || 0;
       const allowance = Number(document.getElementById("empAllow").value) || 0;
+      const joinDate = String((document.getElementById("empJoinDate") || {}).value || "").trim();
       if (!name) return;
       if (editingEmployeeId) {
         const existing = (state.employees || []).find(function (e) { return e.id === editingEmployeeId; });
@@ -5530,6 +5531,7 @@ END $$;`;
           existing.empType = empType;
           existing.baseSalary = baseSalary;
           existing.allowance = allowance;
+          existing.joinDate = joinDate;
           editingEmployeeId = null;
           persistLocalState({ immediateCloud: true });
           if (typeof syncTechniciansToRewindingFrame === "function") syncTechniciansToRewindingFrame();
@@ -5546,7 +5548,8 @@ END $$;`;
         role: role || "Staf Workshop",
         empType: empType,
         baseSalary: baseSalary,
-        allowance: allowance
+        allowance: allowance,
+        joinDate: joinDate
       });
       persistLocalState({ immediateCloud: true });
       if (typeof syncTechniciansToRewindingFrame === "function") syncTechniciansToRewindingFrame();
@@ -8280,6 +8283,291 @@ END $$;`;
       reader.readAsText(file);
     }
 
+    function submitManualAttendanceLog(event) {
+      if (event) event.preventDefault();
+      const empId = String((document.getElementById("manAttEmpSelect") || {}).value || "").trim();
+      const date = String((document.getElementById("manAttDate") || {}).value || todayISO()).trim();
+      const timeIn = String((document.getElementById("manAttTimeIn") || {}).value || "").trim();
+      const timeOut = String((document.getElementById("manAttTimeOut") || {}).value || "").trim();
+      const note = String((document.getElementById("manAttNote") || {}).value || "").trim();
+      const emp = (state.employees || []).find(function (e) { return e.id === empId; });
+      if (!emp) {
+        showToast("Pilih karyawan terlebih dahulu.");
+        return;
+      }
+      if (!date || (!timeIn && !timeOut)) {
+        showToast("Isi tanggal dan minimal Jam Masuk atau Jam Pulang.");
+        return;
+      }
+      const normTime = function (t) {
+        const parts = String(t || "").split(":");
+        if (parts.length < 2) return "";
+        return String(parts[0]).padStart(2, "0") + ":" + String(parts[1]).padStart(2, "0") + ":" + String(parts[2] || "00").padStart(2, "0");
+      };
+      const pinVal = String(emp.nik || emp.id || "").trim();
+      const rows = [];
+      if (timeIn) rows.push({ pin: pinVal, name: emp.name || "", date: date, time: normTime(timeIn), source: "manual", note: note });
+      if (timeOut) rows.push({ pin: pinVal, name: emp.name || "", date: date, time: normTime(timeOut), source: "manual", note: note });
+      const label = note ? ("Tugas Luar (" + note + ")") : "Input Tugas Luar / Manual";
+      mergeImportedAttendanceLogs(rows, label);
+    }
+
+    function computeThrAmount(monthlyBase, tenureMonths, extraAmount) {
+      const base = Math.max(0, Math.round(Number(monthlyBase) || 0));
+      const months = Math.max(0, parseDecimalInput(tenureMonths) || 0);
+      const extra = Math.round(Number(extraAmount) || 0);
+      const ratio = months >= 12 ? 1 : (months / 12);
+      const coreThr = Math.round(base * ratio);
+      return { base, months, ratio, coreThr, extra, total: Math.max(0, coreThr + extra) };
+    }
+
+    function computeTenureFromJoinDate(joinDateStr) {
+      const s = String(joinDateStr || "").trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+      const parts = s.split("-").map(Number);
+      const start = new Date(parts[0], parts[1] - 1, parts[2]);
+      const nowStr = todayISO().split("-").map(Number);
+      const now = new Date(nowStr[0], nowStr[1] - 1, nowStr[2]);
+      if (isNaN(start.getTime()) || start > now) return { totalMonths: 0, years: 0, months: 0, label: "< 1 bln" };
+      let totalMonths = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth());
+      if (now.getDate() < start.getDate()) totalMonths = Math.max(0, totalMonths - 1);
+      const years = Math.floor(totalMonths / 12);
+      const months = totalMonths % 12;
+      const label = years > 0 ? (years + " thn" + (months > 0 ? " " + months + " bln" : "")) : (totalMonths > 0 ? (totalMonths + " bln") : "< 1 bln");
+      return { totalMonths: totalMonths, years: years, months: months, label: label };
+    }
+
+    function onThrEmployeeChange() {
+      const empId = String((document.getElementById("thrEmpSelect") || {}).value || "");
+      const emp = (state.employees || []).find(function (e) { return e.id === empId; });
+      const baseEl = document.getElementById("thrMonthlyBase");
+      const monthsEl = document.getElementById("thrMonths");
+      if (emp && baseEl) {
+        const isHL = emp.empType === "Harian Lepas (HL)";
+        baseEl.value = String(Math.round((Number(emp.baseSalary) || 0) * (isHL ? 26 : 1)));
+      }
+      if (emp && monthsEl && emp.joinDate) {
+        const t = computeTenureFromJoinDate(emp.joinDate);
+        if (t) monthsEl.value = String(t.totalMonths);
+      }
+      recalcThrPreview();
+    }
+
+    function recalcThrPreview() {
+      const base = Number((document.getElementById("thrMonthlyBase") || {}).value) || 0;
+      const months = parseDecimalInput((document.getElementById("thrMonths") || {}).value) || 0;
+      const extra = Number((document.getElementById("thrExtra") || {}).value) || 0;
+      const r = computeThrAmount(base, months, extra);
+      const pct = Math.round(r.ratio * 100);
+      const box = document.getElementById("thrCalcPreview");
+      if (box) {
+        box.innerHTML = 'Rumus: ' + formatRupiah(r.base) +
+          ' &times; <strong>' + (r.months >= 12 ? '100% (penuh)' : (formatQtyDecimal(r.months) + '/12 (' + pct + '%)')) + '</strong>' +
+          ' = <strong>' + formatRupiah(r.coreThr) + '</strong>' +
+          (r.extra !== 0 ? (' + Penyesuaian ' + formatRupiah(r.extra)) : '') +
+          ' &rarr; Total THR: <strong class="text-emerald-700">' + formatRupiah(r.total) + '</strong>';
+      }
+    }
+
+    function addThrRecord(event) {
+      if (event) event.preventDefault();
+      const empId = String((document.getElementById("thrEmpSelect") || {}).value || "");
+      const emp = (state.employees || []).find(function (e) { return e.id === empId; });
+      if (!emp) {
+        showToast("Pilih karyawan terlebih dahulu.");
+        return;
+      }
+      const label = String((document.getElementById("thrPeriodLabel") || {}).value || "THR").trim() || "THR";
+      const base = Number((document.getElementById("thrMonthlyBase") || {}).value) || 0;
+      const months = parseDecimalInput((document.getElementById("thrMonths") || {}).value) || 0;
+      const extra = Number((document.getElementById("thrExtra") || {}).value) || 0;
+      const calc = computeThrAmount(base, months, extra);
+      if (!Array.isArray(state.thrRecords)) state.thrRecords = [];
+      state.thrRecords.unshift({
+        id: "THR-" + String(Date.now()).slice(-5) + "-" + String(Math.floor(Math.random() * 90 + 10)),
+        date: todayISO(),
+        label: label,
+        employeeId: emp.id,
+        employeeNik: emp.nik || "-",
+        employeeName: emp.name || "-",
+        empType: emp.empType || "Bulanan",
+        tenureMonths: calc.months,
+        monthlyBase: calc.base,
+        extra: calc.extra,
+        totalThr: calc.total,
+        status: "Belum Dibayar"
+      });
+      persistLocalState({ immediateCloud: true });
+      showToast("THR " + emp.name + " (" + formatRupiah(calc.total) + ") disimpan (aman, non-jurnal).");
+      renderApp();
+    }
+
+    function toggleThrPaidStatus(id) {
+      const rec = (state.thrRecords || []).find(function (x) { return x.id === id; });
+      if (!rec) return;
+      rec.status = rec.status === "Sudah Dibayar" ? "Belum Dibayar" : "Sudah Dibayar";
+      persistLocalState({ immediateCloud: true });
+      renderApp();
+    }
+
+    function deleteThrRecord(id) {
+      const rec = (state.thrRecords || []).find(function (x) { return x.id === id; });
+      if (!rec) return;
+      if (!confirm("Hapus catatan THR " + rec.employeeName + " (" + formatRupiah(rec.totalThr) + ")?")) return;
+      state.thrRecords = (state.thrRecords || []).filter(function (x) { return x.id !== id; });
+      persistLocalState({ immediateCloud: true });
+      renderApp();
+    }
+
+    function printThrList() {
+      const list = (state.thrRecords || []).slice();
+      if (!list.length) {
+        showToast("Belum ada daftar THR untuk dicetak.");
+        return;
+      }
+      const compName = (state.company && state.company.name) || "CV. MUSTOFA JAYA TEKNIK";
+      let total = 0;
+      const rows = list.map(function (r, idx) {
+        const amt = Math.round(Number(r.totalThr) || 0);
+        total += amt;
+        return '<tr>' +
+          '<td style="border:1px solid #475569;padding:6px;text-align:center;">' + (idx + 1) + '</td>' +
+          '<td style="border:1px solid #475569;padding:6px;"><strong>' + escapeHtml(r.employeeName || "-") + '</strong><div style="font-size:9px;color:#475569;">' + escapeHtml(r.employeeNik || "-") + ' &bull; ' + escapeHtml(r.empType || "-") + '</div></td>' +
+          '<td style="border:1px solid #475569;padding:6px;text-align:center;">' + escapeHtml(formatQtyDecimal(r.tenureMonths || 0)) + ' bln</td>' +
+          '<td style="border:1px solid #475569;padding:6px;text-align:right;">' + formatRupiah(r.monthlyBase || 0) + '</td>' +
+          '<td style="border:1px solid #475569;padding:6px;text-align:right;font-weight:800;">' + formatRupiah(amt) + '</td>' +
+          '<td style="border:1px solid #475569;padding:6px;text-align:center;">' + escapeHtml(r.status || "Belum Dibayar") + '</td>' +
+          '<td style="border:1px solid #475569;padding:6px;height:36px;width:110px;"></td>' +
+        '</tr>';
+      }).join("");
+
+      const html = '<div style="font-family:Inter,Arial,sans-serif;color:#0f172a;max-width:780px;margin:0 auto;padding:12px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">' +
+          '<div><div style="font-size:16px;font-weight:900;">' + escapeHtml(compName) + '</div><div style="font-size:11px;color:#475569;">Daftar Pembagian &amp; Tanda Terima THR Karyawan</div></div>' +
+          '<div style="font-size:11px;font-weight:700;text-align:right;">Tanggal: ' + escapeHtml(todayISO()) + '<div>' + list.length + ' Karyawan</div></div>' +
+        '</div>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:11px;">' +
+          '<thead><tr style="background:#f1f5f9;">' +
+            '<th style="border:1px solid #475569;padding:6px;">No</th>' +
+            '<th style="border:1px solid #475569;padding:6px;text-align:left;">Nama Karyawan</th>' +
+            '<th style="border:1px solid #475569;padding:6px;">Masa Kerja</th>' +
+            '<th style="border:1px solid #475569;padding:6px;text-align:right;">Dasar/Bln</th>' +
+            '<th style="border:1px solid #475569;padding:6px;text-align:right;">Total THR</th>' +
+            '<th style="border:1px solid #475569;padding:6px;">Status</th>' +
+            '<th style="border:1px solid #475569;padding:6px;">Tanda Tangan</th>' +
+          '</tr></thead>' +
+          '<tbody>' + rows + '</tbody>' +
+          '<tfoot><tr style="background:#ecfdf5;font-weight:900;">' +
+            '<td colspan="4" style="border:1px solid #475569;padding:8px;text-align:right;">TOTAL PEMBAGIAN THR</td>' +
+            '<td style="border:1px solid #475569;padding:8px;text-align:right;color:#047857;">' + formatRupiah(total) + '</td>' +
+            '<td colspan="2" style="border:1px solid #475569;padding:8px;"></td>' +
+          '</tr></tfoot>' +
+        '</table>' +
+      '</div>';
+
+      openPrintModal("Cetak Daftar & Tanda Terima THR", html);
+    }
+
+    function addParselRecord(event) {
+      if (event) event.preventDefault();
+      const recipient = String((document.getElementById("prsName") || {}).value || "").trim();
+      const category = String((document.getElementById("prsCategory") || {}).value || "Relasi / Pelanggan").trim();
+      const itemDesc = String((document.getElementById("prsItem") || {}).value || "Parsel Hari Raya").trim();
+      const qty = Math.max(1, Number((document.getElementById("prsQty") || {}).value) || 1);
+      const unitValue = Math.max(0, Math.round(Number((document.getElementById("prsValue") || {}).value) || 0));
+      const contact = String((document.getElementById("prsContact") || {}).value || "").trim();
+      if (!recipient) {
+        showToast("Isi nama penerima / relasi terlebih dahulu.");
+        return;
+      }
+      if (!Array.isArray(state.parselRecords)) state.parselRecords = [];
+      state.parselRecords.unshift({
+        id: "PRS-" + String(Date.now()).slice(-5) + "-" + String(Math.floor(Math.random() * 90 + 10)),
+        date: todayISO(),
+        recipient: recipient,
+        category: category,
+        itemDesc: itemDesc,
+        qty: qty,
+        unitValue: unitValue,
+        totalValue: qty * unitValue,
+        contact: contact,
+        status: "Belum Dikirim"
+      });
+      persistLocalState({ immediateCloud: true });
+      showToast("Parsel untuk " + recipient + " disimpan (aman, non-jurnal).");
+      renderApp();
+    }
+
+    function toggleParselSentStatus(id) {
+      const rec = (state.parselRecords || []).find(function (x) { return x.id === id; });
+      if (!rec) return;
+      rec.status = rec.status === "Terkirim" ? "Belum Dikirim" : "Terkirim";
+      persistLocalState({ immediateCloud: true });
+      renderApp();
+    }
+
+    function deleteParselRecord(id) {
+      const rec = (state.parselRecords || []).find(function (x) { return x.id === id; });
+      if (!rec) return;
+      if (!confirm("Hapus catatan parsel untuk " + rec.recipient + "?")) return;
+      state.parselRecords = (state.parselRecords || []).filter(function (x) { return x.id !== id; });
+      persistLocalState({ immediateCloud: true });
+      renderApp();
+    }
+
+    function printParselList() {
+      const list = (state.parselRecords || []).slice();
+      if (!list.length) {
+        showToast("Belum ada daftar parsel untuk dicetak.");
+        return;
+      }
+      const compName = (state.company && state.company.name) || "CV. MUSTOFA JAYA TEKNIK";
+      let totalQty = 0;
+      let totalVal = 0;
+      const rows = list.map(function (r, idx) {
+        const q = Number(r.qty) || 1;
+        const tv = Math.round(Number(r.totalValue) || (q * (Number(r.unitValue) || 0)));
+        totalQty += q;
+        totalVal += tv;
+        return '<tr>' +
+          '<td style="border:1px solid #475569;padding:6px;text-align:center;">' + (idx + 1) + '</td>' +
+          '<td style="border:1px solid #475569;padding:6px;"><strong>' + escapeHtml(r.recipient || "-") + '</strong>' + (r.contact ? '<div style="font-size:9px;color:#475569;">' + escapeHtml(r.contact) + '</div>' : '') + '</td>' +
+          '<td style="border:1px solid #475569;padding:6px;text-align:center;">' + escapeHtml(r.category || "-") + '</td>' +
+          '<td style="border:1px solid #475569;padding:6px;">' + escapeHtml(r.itemDesc || "-") + ' (' + q + 'x)</td>' +
+          '<td style="border:1px solid #475569;padding:6px;text-align:right;font-weight:700;">' + formatRupiah(tv) + '</td>' +
+          '<td style="border:1px solid #475569;padding:6px;text-align:center;">' + escapeHtml(r.status || "Belum Dikirim") + '</td>' +
+          '<td style="border:1px solid #475569;padding:6px;height:34px;width:105px;"></td>' +
+        '</tr>';
+      }).join("");
+
+      const html = '<div style="font-family:Inter,Arial,sans-serif;color:#0f172a;max-width:780px;margin:0 auto;padding:12px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">' +
+          '<div><div style="font-size:16px;font-weight:900;">' + escapeHtml(compName) + '</div><div style="font-size:11px;color:#475569;">Daftar Pembagian &amp; Tanda Terima Parsel (Relasi / Rekanan &amp; Karyawan)</div></div>' +
+          '<div style="font-size:11px;font-weight:700;text-align:right;">Tanggal: ' + escapeHtml(todayISO()) + '<div>' + totalQty + ' Parsel</div></div>' +
+        '</div>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:11px;">' +
+          '<thead><tr style="background:#f1f5f9;">' +
+            '<th style="border:1px solid #475569;padding:6px;">No</th>' +
+            '<th style="border:1px solid #475569;padding:6px;text-align:left;">Penerima / Relasi</th>' +
+            '<th style="border:1px solid #475569;padding:6px;">Kategori</th>' +
+            '<th style="border:1px solid #475569;padding:6px;text-align:left;">Jenis &amp; Qty</th>' +
+            '<th style="border:1px solid #475569;padding:6px;text-align:right;">Est. Nilai</th>' +
+            '<th style="border:1px solid #475569;padding:6px;">Status</th>' +
+            '<th style="border:1px solid #475569;padding:6px;">Tanda Tangan</th>' +
+          '</tr></thead>' +
+          '<tbody>' + rows + '</tbody>' +
+          '<tfoot><tr style="background:#f0f9ff;font-weight:900;">' +
+            '<td colspan="3" style="border:1px solid #475569;padding:8px;text-align:right;">TOTAL PARSEL</td>' +
+            '<td style="border:1px solid #475569;padding:8px;">' + totalQty + ' paket</td>' +
+            '<td style="border:1px solid #475569;padding:8px;text-align:right;color:#0369a1;">' + formatRupiah(totalVal) + '</td>' +
+            '<td colspan="2" style="border:1px solid #475569;padding:8px;"></td>' +
+          '</tr></tfoot>' +
+        '</table>' +
+      '</div>';
+
+      openPrintModal("Cetak Daftar & Tanda Terima Parsel", html);
+    }
+
     function downloadAttendanceCsvTemplate() {
       const sample = [
         "PIN,Nama,Tanggal,Jam Masuk,Jam Pulang",
@@ -8436,11 +8724,16 @@ END $$;`;
 
       const empRows = (state.employees || []).map(function (e) {
         const isEdit = editingEmp && editingEmp.id === e.id;
+        const tenureObj = e.joinDate ? computeTenureFromJoinDate(e.joinDate) : null;
+        const tenureHtml = e.joinDate
+          ? ('<div class="font-bold text-slate-800 whitespace-nowrap">' + escapeHtml(tenureObj ? tenureObj.label : "-") + '</div><div class="text-[9px] text-slate-400 whitespace-nowrap">' + escapeHtml(e.joinDate) + '</div>')
+          : '<span class="text-slate-400 text-[10px]">-</span>';
         return '<tr class="border-b border-slate-100' + (isEdit ? ' bg-amber-50/70' : '') + '">' +
           '<td class="py-2 px-3 font-mono font-bold whitespace-nowrap">' + escapeHtml(e.nik) + '</td>' +
           '<td class="py-2 px-3 font-bold">' + escapeHtml(e.name) + '</td>' +
           '<td class="py-2 px-3">' + escapeHtml(e.role) + '</td>' +
           '<td class="py-2 px-3 whitespace-nowrap">' + escapeHtml(e.empType || "Bulanan") + '</td>' +
+          '<td class="py-2 px-3">' + tenureHtml + '</td>' +
           '<td class="py-2 px-3 text-right font-semibold whitespace-nowrap">' + formatRupiah(e.baseSalary) + '</td>' +
           '<td class="py-2 px-3 text-right whitespace-nowrap">' + formatRupiah(e.allowance) + '</td>' +
           '<td class="py-2 px-3 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1">' +
@@ -8522,7 +8815,7 @@ END $$;`;
             '<form onsubmit="addEmployee(event)" class="space-y-3 text-xs">' +
               '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">NIK</label><input id="empNik" type="text" placeholder="MJT-004" value="' + escapeHtml(editingEmp ? (editingEmp.nik || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" /></div><div><label class="block font-bold mb-1">Status Penggajian</label><select id="empType" class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-bold"><option value="Bulanan"' + ((!editingEmp || (editingEmp.empType || "Bulanan") === "Bulanan") ? ' selected' : '') + '>Bulanan</option><option value="Harian Lepas (HL)"' + ((editingEmp && editingEmp.empType === "Harian Lepas (HL)") ? ' selected' : '') + '>Harian Lepas (HL)</option></select></div></div>' +
               '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">Nama Lengkap</label><input id="empName" type="text" required value="' + escapeHtml(editingEmp ? (editingEmp.name || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold" /></div><div><label class="block font-bold mb-1">Jabatan / Bagian</label><input id="empRole" type="text" placeholder="Teknisi Rewinding" value="' + escapeHtml(editingEmp ? (editingEmp.role || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div></div>' +
-              '<div class="grid grid-cols-2 gap-3"><div><label class="block font-bold mb-1">Gaji Pokok / Tarif (Rp)</label><input id="empBase" type="number" min="0" value="' + escapeHtml(editingEmp ? String(Number(editingEmp.baseSalary) || 0) : "4000000") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold" /></div><div><label class="block font-bold mb-1">Tunjangan Tetap (Rp)</label><input id="empAllow" type="number" min="0" value="' + escapeHtml(editingEmp ? String(Number(editingEmp.allowance) || 0) : "500000") + '" class="w-full rounded-xl border border-slate-300 px-3 py-2" /></div></div>' +
+              '<div class="grid grid-cols-3 gap-2"><div><label class="block font-bold mb-1">Gaji Pokok / Tarif (Rp)</label><input id="empBase" type="number" min="0" value="' + escapeHtml(editingEmp ? String(Number(editingEmp.baseSalary) || 0) : "4000000") + '" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-bold" /></div><div><label class="block font-bold mb-1">Tunjangan Tetap (Rp)</label><input id="empAllow" type="number" min="0" value="' + escapeHtml(editingEmp ? String(Number(editingEmp.allowance) || 0) : "0") + '" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div><div><label class="block font-bold mb-1">Tgl Masuk</label><input id="empJoinDate" type="date" value="' + escapeHtml(editingEmp ? (editingEmp.joinDate || "") : "") + '" class="w-full rounded-xl border border-slate-300 px-2 py-2" /></div></div>' +
               '<div class="flex items-center gap-2">' +
                 '<button type="submit" class="flex-1 py-2.5 rounded-xl ' + (editingEmp ? 'bg-amber-600 hover:bg-amber-700' : 'bg-slate-900 hover:bg-slate-800') + ' text-white font-extrabold cursor-pointer">' + (editingEmp ? 'Update Data Karyawan' : 'Simpan Data Karyawan') + '</button>' +
                 (editingEmp ? '<button type="button" onclick="cancelEditEmployee()" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-bold text-slate-700 cursor-pointer">Batal</button>' : '') +
@@ -8550,7 +8843,7 @@ END $$;`;
         '</div>' +
 
         '<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">' +
-          '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto"><div class="flex flex-wrap items-center justify-between gap-2 mb-3"><h3 class="text-sm font-extrabold">Master Karyawan</h3><div class="flex flex-wrap items-center gap-1.5"><button type="button" onclick="loadFingerspotBackupEmployees()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer">Muat 20 Karyawan Mesin</button><label class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold cursor-pointer">Import CSV<input type="file" accept=".csv,.txt" onchange="handleEmployeeCsvImport(this)" class="hidden" /></label></div></div><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">NIK</th><th class="py-2 px-3">Nama</th><th class="py-2 px-3">Jabatan</th><th class="py-2 px-3">Tipe</th><th class="py-2 px-3 text-right">Pokok</th><th class="py-2 px-3 text-right">Tunjangan</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead><tbody>' + (empRows || '<tr><td colspan="7" class="py-4 text-center text-slate-400">Belum ada data karyawan.</td></tr>') + '</tbody></table></div>' +
+          '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto"><div class="flex flex-wrap items-center justify-between gap-2 mb-3"><h3 class="text-sm font-extrabold">Master Karyawan</h3><div class="flex flex-wrap items-center gap-1.5"><button type="button" onclick="loadFingerspotBackupEmployees()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer">Muat 20 Karyawan Mesin</button><label class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold cursor-pointer">Import CSV<input type="file" accept=".csv,.txt" onchange="handleEmployeeCsvImport(this)" class="hidden" /></label></div></div><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">NIK</th><th class="py-2 px-3">Nama</th><th class="py-2 px-3">Jabatan</th><th class="py-2 px-3">Tipe</th><th class="py-2 px-3">Masa Kerja</th><th class="py-2 px-3 text-right">Pokok</th><th class="py-2 px-3 text-right">Tunjangan</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead><tbody>' + (empRows || '<tr><td colspan="8" class="py-4 text-center text-slate-400">Belum ada data karyawan.</td></tr>') + '</tbody></table></div>' +
           '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto"><div class="flex flex-wrap items-center justify-between gap-2 mb-3"><h3 class="text-sm font-extrabold">Riwayat Penggajian</h3><button type="button" onclick="printAllPayrollsTwoColumn()" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer">Cetak 8 Slip / A4</button></div><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">Periode</th><th class="py-2 px-3">Nama</th><th class="py-2 px-3 text-center">Hari</th><th class="py-2 px-3 text-right">Bruto</th><th class="py-2 px-3 text-right">PPh 21</th><th class="py-2 px-3 text-right">Bersih</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead><tbody>' + (payRows || '<tr><td colspan="7" class="py-4 text-center text-slate-400">Belum ada slip gaji diproses.</td></tr>') + '</tbody></table></div>' +
         '</div>' +
 
@@ -8605,6 +8898,20 @@ END $$;`;
             '</div>' +
             '<span id="x1200StatusText" class="text-[11px] font-bold ' + ((window.mjtDesktop && typeof window.mjtDesktop.pullX1200 === "function") ? 'text-emerald-700' : 'text-slate-500') + '">' + ((window.mjtDesktop && typeof window.mjtDesktop.pullX1200 === "function") ? 'Siap tarik langsung via LAN kantor (tutup koneksi inTRAX jika bentrok).' : 'Mode browser aktif — fitur tarik langsung aktif otomatis di aplikasi .exe.') + '</span>' +
           '</div>' +
+          '<form onsubmit="submitManualAttendanceLog(event)" class="rounded-xl bg-amber-50/70 border border-amber-200 p-3 space-y-2">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<span class="text-[11px] font-extrabold text-amber-900">+ Input Tugas Luar / Absen Manual (jika pulang setelah kantor tutup)</span>' +
+              '<span class="text-[10px] font-bold text-amber-700">Otomatis masuk rekap &amp; Est. Lembur (&gt;17:00)</span>' +
+            '</div>' +
+            '<div class="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end text-xs">' +
+              '<div class="sm:col-span-2"><label class="block text-[10px] font-bold text-amber-900 mb-0.5">Karyawan</label><select id="manAttEmpSelect" required class="w-full rounded-lg border border-amber-300 bg-white px-2 py-1.5 font-semibold"><option value="">-- Pilih Karyawan --</option>' + empOpts + '</select></div>' +
+              '<div><label class="block text-[10px] font-bold text-amber-900 mb-0.5">Tanggal</label><input id="manAttDate" type="date" required value="' + todayISO() + '" class="w-full rounded-lg border border-amber-300 bg-white px-2 py-1.5" /></div>' +
+              '<div><label class="block text-[10px] font-bold text-amber-900 mb-0.5">Jam Masuk</label><input id="manAttTimeIn" type="time" value="08:00" class="w-full rounded-lg border border-amber-300 bg-white px-2 py-1.5" /></div>' +
+              '<div><label class="block text-[10px] font-bold text-amber-900 mb-0.5">Jam Pulang</label><input id="manAttTimeOut" type="time" value="19:00" class="w-full rounded-lg border border-amber-300 bg-white px-2 py-1.5 font-bold" /></div>' +
+              '<div><button type="submit" class="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer">Simpan Absen</button></div>' +
+            '</div>' +
+            '<input id="manAttNote" type="text" placeholder="Keterangan / lokasi tugas luar (opsional, misal: Pasang motor di PT. X)" class="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-[11px]" />' +
+          '</form>' +
           '<div class="overflow-x-auto">' +
             '<table class="w-full text-xs text-left">' +
               '<thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">PIN / NIK</th><th class="py-2 px-3">Nama Karyawan</th><th class="py-2 px-3 text-center">Hari Hadir</th><th class="py-2 px-3 text-center">Total Scan</th><th class="py-2 px-3 text-center">Rentang Tanggal</th><th class="py-2 px-3 text-center">Est. Lembur (&gt;17:00)</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead>' +
@@ -8613,6 +8920,122 @@ END $$;`;
           '</div>' +
           '<p class="text-[10px] text-slate-500">Total log tersimpan periode ' + escapeHtml(attMonth) + ': <strong>' + attTotalLogs + ' scan</strong>. Pencocokan otomatis membaca NIK, angka belakang NIK (misal PIN <code>1</code> &harr; <code>MJT-001</code>), atau Nama.</p>' +
         '</div>' +
+
+        (function () {
+          const thrList = state.thrRecords || [];
+          const totalThrAll = thrList.reduce(function (s, r) { return s + (Math.round(Number(r.totalThr) || 0)); }, 0);
+          const firstThrBase = firstEmp ? Math.round((Number(firstEmp.baseSalary) || 0) * (firstEmp.empType === "Harian Lepas (HL)" ? 26 : 1)) : 0;
+          const thrRows = thrList.map(function (r) {
+            const isPaid = r.status === "Sudah Dibayar";
+            return '<tr class="border-b border-slate-100">' +
+              '<td class="py-2 px-3 font-bold">' + escapeHtml(r.label || "THR") + '</td>' +
+              '<td class="py-2 px-3 font-bold">' + escapeHtml(r.employeeName || "-") + '<div class="text-[10px] text-slate-400">' + escapeHtml(r.employeeNik || "-") + ' &bull; ' + escapeHtml(r.empType || "-") + '</div></td>' +
+              '<td class="py-2 px-3 text-center whitespace-nowrap">' + formatQtyDecimal(r.tenureMonths || 0) + ' bln</td>' +
+              '<td class="py-2 px-3 text-right whitespace-nowrap">' + formatRupiah(r.monthlyBase || 0) + '</td>' +
+              '<td class="py-2 px-3 text-right font-black text-emerald-700 whitespace-nowrap">' + formatRupiah(r.totalThr || 0) + '</td>' +
+              '<td class="py-2 px-3 text-center"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ' + (isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800') + '">' + (isPaid ? 'Sudah Dibayar' : 'Belum Dibayar') + '</span></td>' +
+              '<td class="py-2 px-3 text-right whitespace-nowrap space-x-1">' +
+                '<button type="button" onclick="toggleThrPaidStatus(\'' + escapeHtml(r.id) + '\')" class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer">' + (isPaid ? 'Batal Lunas' : 'Tandai Bayar') + '</button>' +
+                '<button type="button" onclick="deleteThrRecord(\'' + escapeHtml(r.id) + '\')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button>' +
+              '</td>' +
+            '</tr>';
+          }).join("");
+
+          return '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-4">' +
+            '<div class="flex flex-wrap items-center justify-between gap-3">' +
+              '<div>' +
+                '<div class="flex flex-wrap items-center gap-2">' +
+                  '<h2 class="text-base font-extrabold text-slate-900">5. Kalkulator &amp; Daftar Pembagian THR</h2>' +
+                  '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Non-Jurnal &middot; Aman</span>' +
+                '</div>' +
+                '<p class="text-[11px] text-slate-500 mt-0.5">Otomatis hitung dasar THR (Bulanan = 1&times; gaji, Harian = tarif &times; 26 hari). Masa kerja &ge;12 bln = 100%, &lt;12 bln = proporsional (bulan &divide; 12).</p>' +
+              '</div>' +
+              '<div class="flex flex-wrap items-center gap-2">' +
+                '<span class="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-extrabold">Total THR: ' + formatRupiah(totalThrAll) + '</span>' +
+                '<button type="button" onclick="printThrList()" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">Cetak Daftar &amp; TTD THR</button>' +
+              '</div>' +
+            '</div>' +
+            '<form onsubmit="addThrRecord(event)" class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2 text-xs">' +
+              '<div class="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">' +
+                '<div class="sm:col-span-2"><label class="block text-[10px] font-bold text-slate-600 mb-0.5">Karyawan</label><select id="thrEmpSelect" onchange="onThrEmployeeChange()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold">' + empOpts + '</select></div>' +
+                '<div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">Keterangan</label><input id="thrPeriodLabel" type="text" value="THR ' + todayISO().slice(0, 4) + '" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5" /></div>' +
+                '<div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">Masa Kerja (bln)</label><input id="thrMonths" type="number" step="0.5" min="0" value="12" oninput="recalcThrPreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold" /></div>' +
+                '<div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">Dasar 1 Bln (Rp)</label><input id="thrMonthlyBase" type="number" min="0" value="' + firstThrBase + '" oninput="recalcThrPreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold" /></div>' +
+                '<div><label class="block text-[10px] font-bold text-slate-600 mb-0.5">Bonus +/- (Rp)</label><input id="thrExtra" type="number" value="0" oninput="recalcThrPreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5" /></div>' +
+              '</div>' +
+              '<div class="flex flex-wrap items-center justify-between gap-2 pt-1">' +
+                '<div id="thrCalcPreview" class="text-[11px] text-slate-700 font-semibold">Rumus: ' + formatRupiah(firstThrBase) + ' &times; 100% (penuh) &rarr; Total THR: <strong class="text-emerald-700">' + formatRupiah(firstThrBase) + '</strong></div>' +
+                '<button type="submit" class="px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer">+ Simpan ke Daftar THR</button>' +
+              '</div>' +
+            '</form>' +
+            '<div class="overflow-x-auto">' +
+              '<table class="w-full text-xs text-left">' +
+                '<thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">Periode</th><th class="py-2 px-3">Karyawan</th><th class="py-2 px-3 text-center">Masa Kerja</th><th class="py-2 px-3 text-right">Dasar/Bln</th><th class="py-2 px-3 text-right">Total THR</th><th class="py-2 px-3 text-center">Status</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead>' +
+                '<tbody>' + (thrRows || '<tr><td colspan="7" class="py-6 text-center text-slate-400">Belum ada daftar THR. Pilih karyawan di atas lalu klik <strong>+ Simpan ke Daftar THR</strong>.</td></tr>') + '</tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>';
+        })() +
+
+        (function () {
+          const prsList = state.parselRecords || [];
+          const totalPrsQty = prsList.reduce(function (s, r) { return s + (Number(r.qty) || 1); }, 0);
+          const totalPrsVal = prsList.reduce(function (s, r) { return s + (Math.round(Number(r.totalValue) || 0)); }, 0);
+          const dlOpts = []
+            .concat((state.customers || []).map(function (c) { return '<option value="' + escapeHtml(c.name || "") + '">Relasi</option>'; }))
+            .concat((state.employees || []).map(function (e) { return '<option value="' + escapeHtml(e.name || "") + '">Karyawan</option>'; }))
+            .join("");
+          const prsRows = prsList.map(function (r) {
+            const isSent = r.status === "Terkirim";
+            return '<tr class="border-b border-slate-100">' +
+              '<td class="py-2 px-3 font-bold">' + escapeHtml(r.recipient || "-") + (r.contact ? '<div class="text-[10px] text-slate-400">' + escapeHtml(r.contact) + '</div>' : '') + '</td>' +
+              '<td class="py-2 px-3 text-center whitespace-nowrap"><span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">' + escapeHtml(r.category || "-") + '</span></td>' +
+              '<td class="py-2 px-3">' + escapeHtml(r.itemDesc || "-") + ' <strong class="text-slate-900">(' + (Number(r.qty) || 1) + 'x)</strong></td>' +
+              '<td class="py-2 px-3 text-right font-black text-sky-700 whitespace-nowrap">' + formatRupiah(r.totalValue || 0) + '</td>' +
+              '<td class="py-2 px-3 text-center"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ' + (isSent ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800') + '">' + (isSent ? 'Terkirim' : 'Belum Dikirim') + '</span></td>' +
+              '<td class="py-2 px-3 text-right whitespace-nowrap space-x-1">' +
+                '<button type="button" onclick="toggleParselSentStatus(\'' + escapeHtml(r.id) + '\')" class="px-2 py-1 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold cursor-pointer">' + (isSent ? 'Belum' : 'Tandai Kirim') + '</button>' +
+                '<button type="button" onclick="deleteParselRecord(\'' + escapeHtml(r.id) + '\')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button>' +
+              '</td>' +
+            '</tr>';
+          }).join("");
+
+          return '<div class="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-4">' +
+            '<div class="flex flex-wrap items-center justify-between gap-3">' +
+              '<div>' +
+                '<div class="flex flex-wrap items-center gap-2">' +
+                  '<h2 class="text-base font-extrabold text-slate-900">6. Daftar Pembagian Parsel (Relasi / Rekanan &amp; Karyawan)</h2>' +
+                  '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Non-Jurnal &middot; Aman</span>' +
+                '</div>' +
+                '<p class="text-[11px] text-slate-500 mt-0.5">Catat dan cetak tanda terima pengiriman parsel untuk pelanggan, supplier, rekanan kerja, maupun karyawan.</p>' +
+              '</div>' +
+              '<div class="flex flex-wrap items-center gap-2">' +
+                '<span class="px-3 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-900 text-xs font-extrabold">Total: ' + totalPrsQty + ' parsel &middot; ' + formatRupiah(totalPrsVal) + '</span>' +
+                '<button type="button" onclick="printParselList()" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">Cetak Daftar &amp; TTD Parsel</button>' +
+              '</div>' +
+            '</div>' +
+            '<datalist id="parselRecipientList">' + dlOpts + '</datalist>' +
+            '<form onsubmit="addParselRecord(event)" class="rounded-xl bg-sky-50/60 border border-sky-200 p-3 space-y-2 text-xs">' +
+              '<div class="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">' +
+                '<div class="sm:col-span-2"><label class="block text-[10px] font-bold text-sky-900 mb-0.5">Penerima / Nama Relasi</label><input id="prsName" list="parselRecipientList" type="text" required placeholder="Ketik / pilih pelanggan atau karyawan" class="w-full rounded-lg border border-sky-300 bg-white px-2.5 py-1.5 font-semibold" /></div>' +
+                '<div><label class="block text-[10px] font-bold text-sky-900 mb-0.5">Kategori</label><select id="prsCategory" class="w-full rounded-lg border border-sky-300 bg-white px-2 py-1.5 font-semibold"><option>Relasi / Pelanggan</option><option>Supplier / Rekanan</option><option>Karyawan</option><option>Lainnya</option></select></div>' +
+                '<div><label class="block text-[10px] font-bold text-sky-900 mb-0.5">Jenis / Isi Parsel</label><input id="prsItem" type="text" value="Parsel Hari Raya" class="w-full rounded-lg border border-sky-300 bg-white px-2.5 py-1.5" /></div>' +
+                '<div><label class="block text-[10px] font-bold text-sky-900 mb-0.5">Qty</label><input id="prsQty" type="number" min="1" value="1" class="w-full rounded-lg border border-sky-300 bg-white px-2.5 py-1.5 font-bold" /></div>' +
+                '<div><label class="block text-[10px] font-bold text-sky-900 mb-0.5">Nilai/Parsel (Rp)</label><input id="prsValue" type="number" min="0" value="150000" class="w-full rounded-lg border border-sky-300 bg-white px-2.5 py-1.5 font-bold" /></div>' +
+              '</div>' +
+              '<div class="flex flex-wrap items-center gap-2">' +
+                '<input id="prsContact" type="text" placeholder="Alamat / No. WA / Catatan pengantaran (opsional)" class="flex-1 min-w-[220px] rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[11px]" />' +
+                '<button type="submit" class="px-4 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold cursor-pointer">+ Simpan Parsel</button>' +
+              '</div>' +
+            '</form>' +
+            '<div class="overflow-x-auto">' +
+              '<table class="w-full text-xs text-left">' +
+                '<thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">Penerima / Relasi</th><th class="py-2 px-3 text-center">Kategori</th><th class="py-2 px-3">Isi &amp; Qty</th><th class="py-2 px-3 text-right">Total Nilai</th><th class="py-2 px-3 text-center">Status</th><th class="py-2 px-3 text-right">Aksi</th></tr></thead>' +
+                '<tbody>' + (prsRows || '<tr><td colspan="6" class="py-6 text-center text-slate-400">Belum ada daftar pembagian parsel.</td></tr>') + '</tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>';
+        })() +
       '</div>';
     }
 
