@@ -10518,8 +10518,8 @@ END $$;`;
             if (sigDataUrl && stampDataUrl) {
               sigAreaHtml =
                 '<div class="relative mx-auto flex items-center justify-center" style="height: 92px; width: 230px;">' +
-                  '<img src="' + escapeHtml(stampDataUrl) + '" alt="Stempel" class="object-contain pointer-events-none" style="position: absolute; left: 4px; top: 50%; transform: translateY(-50%); height: 84px; max-width: 135px; mix-blend-mode: multiply; opacity: 0.92;" />' +
-                  '<img src="' + escapeHtml(sigDataUrl) + '" alt="Tanda Tangan" class="object-contain relative z-10" style="height: 82px; max-width: 190px; mix-blend-mode: multiply;" />' +
+                  '<img src="' + escapeHtml(stampDataUrl) + '" alt="Stempel" class="object-contain pointer-events-none" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); height: 84px; max-width: 210px; mix-blend-mode: multiply; opacity: 0.92;" />' +
+                  '<img src="' + escapeHtml(sigDataUrl) + '" alt="Tanda Tangan" class="object-contain pointer-events-none" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 10; height: 82px; max-width: 210px; mix-blend-mode: multiply;" />' +
                 '</div>';
             } else if (sigDataUrl) {
               sigAreaHtml = '<div class="my-1 flex items-center justify-center"><img src="' + escapeHtml(sigDataUrl) + '" alt="Tanda Tangan" class="object-contain mx-auto" style="height: 84px; max-width: 220px; mix-blend-mode: multiply;" /></div>';
@@ -10793,9 +10793,9 @@ END $$;`;
                 '<div class="font-bold text-emerald-900">Pratinjau Gabungan (Saat Cetak)</div>' +
                 '<div class="relative flex items-center justify-center rounded-lg border border-emerald-200 bg-white h-20 overflow-hidden">' +
                   (((state.brand && state.brand.stampDataUrl) && (state.brand && state.brand.signatureDataUrl))
-                    ? '<div class="relative flex items-center justify-center" style="height: 68px; width: 170px;">' +
-                        '<img src="' + escapeHtml(state.brand.stampDataUrl) + '" alt="Stempel" class="object-contain pointer-events-none" style="position: absolute; left: 2px; top: 50%; transform: translateY(-50%); height: 60px; max-width: 100px; mix-blend-mode: multiply; opacity: 0.92;" />' +
-                        '<img src="' + escapeHtml(state.brand.signatureDataUrl) + '" alt="TTD" class="object-contain relative z-10" style="height: 60px; max-width: 140px; mix-blend-mode: multiply;" />' +
+                    ? '<div class="relative mx-auto flex items-center justify-center" style="height: 68px; width: 180px;">' +
+                        '<img src="' + escapeHtml(state.brand.stampDataUrl) + '" alt="Stempel" class="object-contain pointer-events-none" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); height: 62px; max-width: 165px; mix-blend-mode: multiply; opacity: 0.92;" />' +
+                        '<img src="' + escapeHtml(state.brand.signatureDataUrl) + '" alt="TTD" class="object-contain pointer-events-none" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 10; height: 60px; max-width: 165px; mix-blend-mode: multiply;" />' +
                       '</div>'
                     : ((state.brand && state.brand.signatureDataUrl)
                       ? '<img src="' + escapeHtml(state.brand.signatureDataUrl) + '" alt="TTD" class="max-h-16 object-contain" style="mix-blend-mode: multiply;" />'
