@@ -445,6 +445,7 @@
       { id: "vehicles", label: "Kendaraan, Prasarana & Aset" },
       { id: "invoices", label: "Invoice & Faktur" },
       { id: "hrd", label: "HRD" },
+      { id: "koperasi", label: "Koperasi Karyawan" },
       { id: "finance", label: "Keuangan & Neraca" },
       { id: "accounting", label: "Jurnal & Buku Besar" },
       { id: "tax", label: "Pajak" },
@@ -1186,7 +1187,7 @@ END $$;`;
         },
         users: [
           { id: "USR-01", username: "direktur", department: "Direksi / Owner", name: "H. Mustofa (Direktur)", role: "Owner / Direktur", pin: "1234", photoDataUrl: "", active: true, allowedMenus: ALL_MENUS.map(function (m) { return m.id; }) },
-          { id: "USR-02", username: "keuangan", department: "Keuangan & Pajak", name: "Rina Keuangan & Pajak", role: "Admin Keuangan & Pajak", pin: "2222", photoDataUrl: "", active: true, allowedMenus: ["dashboard", "customers", "sales", "workorders", "purchases", "invoices", "hrd", "finance", "accounting", "tax", "supabase_dept"] },
+          { id: "USR-02", username: "keuangan", department: "Keuangan & Pajak", name: "Rina Keuangan & Pajak", role: "Admin Keuangan & Pajak", pin: "2222", photoDataUrl: "", active: true, allowedMenus: ["dashboard", "customers", "sales", "workorders", "purchases", "invoices", "hrd", "koperasi", "finance", "accounting", "tax", "supabase_dept"] },
           { id: "USR-03", username: "gudang", department: "Logistik & Gudang", name: "Budi Kepala Gudang", role: "Logistik & Gudang", pin: "3333", photoDataUrl: "", active: true, allowedMenus: ["dashboard", "workorders", "rewinding", "workshop_monitor", "purchases", "warehouse", "vehicles", "workshop_tools", "supabase_dept"] },
           { id: "USR-04", username: "workshop", department: "Produksi / Workshop", name: "Andi Kepala Workshop", role: "Kepala Produksi / WO", pin: "4444", photoDataUrl: "", active: true, allowedMenus: ["dashboard", "customers", "workorders", "rewinding", "workshop_monitor", "warehouse", "vehicles", "workshop_tools", "supabase_dept"] }
         ],
@@ -1327,6 +1328,9 @@ END $$;`;
         ],
         payrolls: [],
         employeeKasbon: [],
+        koperasiSavings: [],
+        koperasiLoans: [],
+        koperasiCash: [],
         cashTransactions: [
           { id: "KAS-001", date: "2026-12-01", type: "Masuk", accountCode: "3101", accountName: "Modal Disetor & Ekuitas", desc: "Saldo Kas Awal Operasional CV. Mustofa Jaya Teknik", amount: 75000000 }
         ],
@@ -1376,6 +1380,9 @@ END $$;`;
         }
         if (Array.isArray(u.allowedMenus) && (u.allowedMenus.indexOf("sales") !== -1 || u.allowedMenus.indexOf("invoices") !== -1 || u.allowedMenus.indexOf("customers") !== -1) && u.allowedMenus.indexOf("quotations") === -1) {
           u.allowedMenus.push("quotations");
+        }
+        if (Array.isArray(u.allowedMenus) && u.allowedMenus.indexOf("hrd") !== -1 && u.allowedMenus.indexOf("koperasi") === -1) {
+          u.allowedMenus.push("koperasi");
         }
       });
       return users;
@@ -2616,13 +2623,17 @@ END $$;`;
         }
       });
 
-      // 7. Penggajian HRD (5202) & Utang PPh Pasal 21 (2103)
+      // 7. Penggajian HRD (5202), Potongan Kas Bon (1107) & Utang PPh Pasal 21 (2103)
       (state.payrolls || []).forEach(function (p) {
         const net = Math.round(Number(p.netPay) || 0);
+        const ded = Math.round(Number(p.deduction) || 0);
         const tax21 = Math.round(Number(p.pph21) || 0);
         if (net > 0) {
           totalCashOut += net;
           addPair(p.date, p.id, "5202", "Beban Gaji & Kesejahteraan", "1101", "Kas & Bank Utama", net, "Gaji " + (p.employeeName || ""));
+        }
+        if (ded > 0) {
+          addPair(p.date, p.id, "5202", "Beban Gaji & Kesejahteraan", "1107", "Piutang Kas Bon Karyawan", ded, "Potong kas bon gaji " + (p.employeeName || ""));
         }
         if (tax21 > 0) {
           addPair(p.date, p.id, "5202", "Beban Gaji & Kesejahteraan", "2103", "Utang PPh Pasal 21 Karyawan", tax21, "PPh 21 " + (p.employeeName || ""));
@@ -2630,6 +2641,7 @@ END $$;`;
       });
 
       // 7b. Kas Bon Karyawan (1107 Piutang Kas Bon Karyawan <-> 1101 Kas & Bank Utama / 1104 Kas Kecil)
+      // Catatan: pelunasan via potong gaji sudah dijurnal otomatis di bagian 7 (5202 <-> 1107), sehingga hanya pelunasan tunai manual yang didebit kembali ke Kas.
       (state.employeeKasbon || []).forEach(function (kb) {
         const amt = Math.round(Number(kb.amount) || 0);
         if (amt <= 0) return;
@@ -2637,10 +2649,12 @@ END $$;`;
         const paySourceName = kb.sourceName || "Kas & Bank Utama";
         if (paySourceCode === "1101") totalCashOut += amt;
         addPair(kb.date, kb.id, "1107", "Piutang Kas Bon Karyawan", paySourceCode, paySourceName, amt, "Kas bon " + (kb.employeeName || "") + (kb.note ? " - " + kb.note : ""));
-        const paid = Math.min(amt, Math.round(Number(kb.paidAmount) || 0));
-        if (paid > 0) {
-          if (paySourceCode === "1101") totalCashIn += paid;
-          addPair(kb.paidDate || kb.date, kb.id, paySourceCode, paySourceName, "1107", "Piutang Kas Bon Karyawan", paid, "Pelunasan kas bon " + (kb.employeeName || ""));
+        const totalPaid = Math.min(amt, Math.round(Number(kb.paidAmount) || 0));
+        const payrollPaid = Math.min(totalPaid, Math.round(Number(kb.paidViaPayrollAmount) || (kb.paidViaPayroll ? totalPaid : 0)));
+        const cashPaid = Math.max(0, totalPaid - payrollPaid);
+        if (cashPaid > 0) {
+          if (paySourceCode === "1101") totalCashIn += cashPaid;
+          addPair(kb.paidDate || kb.date, kb.id, paySourceCode, paySourceName, "1107", "Piutang Kas Bon Karyawan", cashPaid, "Pelunasan tunai kas bon " + (kb.employeeName || ""));
         }
       });
 
@@ -5372,10 +5386,65 @@ END $$;`;
       renderApp();
     }
 
+    function applyKasbonSettlementFromPayroll(empId, empName, amount, slipId, payDate) {
+      let remaining = Math.round(Number(amount) || 0);
+      if (remaining <= 0) return 0;
+      const targetId = String(empId || "").trim();
+      const targetName = String(empName || "").trim().toLowerCase();
+      let settledTotal = 0;
+      const candidates = (state.employeeKasbon || []).slice().reverse(); // tertua dulu (FIFO)
+      candidates.forEach(function (kb) {
+        if (remaining <= 0 || !kb) return;
+        const amt = Math.round(Number(kb.amount) || 0);
+        const alreadyPaid = Math.min(amt, Math.round(Number(kb.paidAmount) || 0));
+        const sisa = Math.max(0, amt - alreadyPaid);
+        if (kb.status === "Lunas" || sisa <= 0) return;
+        const kId = String(kb.employeeId || "").trim();
+        const kName = String(kb.employeeName || "").trim().toLowerCase();
+        const matched = (targetId && kId && kId === targetId) || (targetName && kName && kName === targetName);
+        if (!matched) return;
+        const take = Math.min(remaining, sisa);
+        kb.paidAmount = alreadyPaid + take;
+        kb.paidViaPayrollAmount = Math.round(Number(kb.paidViaPayrollAmount) || 0) + take;
+        kb.paidViaPayroll = true;
+        if (!Array.isArray(kb.payrollAllocations)) kb.payrollAllocations = [];
+        kb.payrollAllocations.push({ slipId: slipId, amount: take, date: payDate });
+        kb.paidDate = payDate;
+        if (kb.paidAmount >= amt) kb.status = "Lunas";
+        remaining -= take;
+        settledTotal += take;
+      });
+      return settledTotal;
+    }
+
+    function revertKasbonSettlementForPayroll(slipId) {
+      if (!slipId) return;
+      (state.employeeKasbon || []).forEach(function (kb) {
+        if (!kb || !Array.isArray(kb.payrollAllocations) || !kb.payrollAllocations.length) return;
+        let reverted = 0;
+        const kept = [];
+        kb.payrollAllocations.forEach(function (al) {
+          if (al && al.slipId === slipId) reverted += Math.round(Number(al.amount) || 0);
+          else kept.push(al);
+        });
+        if (reverted > 0) {
+          kb.payrollAllocations = kept;
+          kb.paidAmount = Math.max(0, Math.round(Number(kb.paidAmount) || 0) - reverted);
+          kb.paidViaPayrollAmount = Math.max(0, Math.round(Number(kb.paidViaPayrollAmount) || 0) - reverted);
+          kb.paidViaPayroll = kb.paidViaPayrollAmount > 0;
+          if (kb.paidAmount < Math.round(Number(kb.amount) || 0)) {
+            kb.status = "Belum Lunas";
+            if (kb.paidAmount === 0) kb.paidDate = "";
+          }
+        }
+      });
+    }
+
     function deletePayrollById(payId) {
       const p = (state.payrolls || []).find(function (x) { return x.id === payId; });
       if (!p) return;
       if (!confirm("Hapus slip gaji " + p.employeeName + " periode " + p.period + " (" + formatRupiah(p.netPay) + ")? Jurnal beban gaji terkait juga akan terhapus.")) return;
+      revertKasbonSettlementForPayroll(payId);
       state.payrolls = (state.payrolls || []).filter(function (x) { return x.id !== payId; });
       if (editingPayrollId === payId) { editingPayrollId = null; payrollDraftBorongan = []; }
       persistLocalState({ immediateCloud: true });
@@ -5920,18 +5989,22 @@ END $$;`;
           existingPay.deduction = c.deduction;
           existingPay.pph21 = c.pph21;
           existingPay.netPay = c.net;
+          revertKasbonSettlementForPayroll(existingPay.id);
+          const autoSettledEdit = c.deduction > 0 ? applyKasbonSettlementFromPayroll(emp.id, emp.name, c.deduction, existingPay.id, existingPay.date || todayISO()) : 0;
           editingPayrollId = null;
           payrollDraftBorongan = [];
           persistLocalState({ immediateCloud: true });
-          showToast("Slip gaji " + emp.name + " (" + formatRupiah(c.net) + ") berhasil diperbarui.");
+          showToast("Slip gaji " + emp.name + " (" + formatRupiah(c.net) + ") berhasil diperbarui." + (autoSettledEdit > 0 ? " Kas bon " + formatRupiah(autoSettledEdit) + " otomatis dilunasi." : ""));
           renderApp();
           return;
         }
         editingPayrollId = null;
       }
+      const newSlipId = "SLIP-" + String(Date.now()).slice(-5);
+      const newSlipDate = todayISO();
       state.payrolls.unshift({
-        id: "SLIP-" + String(Date.now()).slice(-5),
-        date: todayISO(),
+        id: newSlipId,
+        date: newSlipDate,
         period: period,
         periodLabel: periodLabel,
         employeeId: emp.id,
@@ -5956,9 +6029,10 @@ END $$;`;
         pph21: c.pph21,
         netPay: c.net
       });
+      const autoSettledNew = c.deduction > 0 ? applyKasbonSettlementFromPayroll(emp.id, emp.name, c.deduction, newSlipId, newSlipDate) : 0;
       payrollDraftBorongan = [];
       persistLocalState({ immediateCloud: true });
-      showToast("Slip gaji " + emp.name + " (" + formatRupiah(c.net) + ") diproses & dijurnal.");
+      showToast("Slip gaji " + emp.name + " (" + formatRupiah(c.net) + ") diproses & dijurnal." + (autoSettledNew > 0 ? " Kas bon " + formatRupiah(autoSettledNew) + " otomatis dilunasi (1107)." : ""));
       renderApp();
     }
 
@@ -6447,7 +6521,6 @@ END $$;`;
               (inv.quotationNo ? '<div class="flex"><div class="w-28">No. Penawaran</div><div class="w-3">:</div><div class="flex-1">' + escapeHtml(inv.quotationNo) + '</div></div>' : '') +
               '<div class="flex"><div class="w-28">PO No.</div><div class="w-3">:</div><div class="flex-1">' + escapeHtml(inv.poNo || "-") + '</div></div>' +
               '<div class="flex"><div class="w-28">Tanggal</div><div class="w-3">:</div><div class="flex-1">' + escapeHtml(dateDisplay) + '</div></div>' +
-              (inv.dueDate ? '<div class="flex"><div class="w-28">Jatuh Tempo</div><div class="w-3">:</div><div class="flex-1">' + escapeHtml(inv.dueDate) + '</div></div>' : '') +
             '</div>' +
             '<div class="col-span-5 text-[11.5px]">' +
               '<div class="font-bold">Kepada:</div>' +
@@ -11572,6 +11645,577 @@ END $$;`;
       '</div>';
     }
 
+    function ensureKoperasiState() {
+      if (!Array.isArray(state.koperasiSavings)) state.koperasiSavings = [];
+      if (!Array.isArray(state.koperasiLoans)) state.koperasiLoans = [];
+      if (!Array.isArray(state.koperasiCash)) state.koperasiCash = [];
+      if (!state.koperasiShuConfig || typeof state.koperasiShuConfig !== "object") {
+        state.koperasiShuConfig = { pctCadangan: 25, pctPengurus: 5, pctModal: 40, pctUsaha: 30, overrideTotalShu: 0 };
+      }
+    }
+
+    function updateKoperasiShuConfig(field, value) {
+      ensureKoperasiState();
+      const num = Math.max(0, Number(value) || 0);
+      state.koperasiShuConfig[field] = field === "overrideTotalShu" ? Math.round(num) : num;
+      persistLocalState({ immediateCloud: false });
+      renderApp();
+    }
+
+    function addKoperasiSaving(event) {
+      event.preventDefault();
+      ensureKoperasiState();
+      const date = String((document.getElementById("kopSavDate") || {}).value || todayISO());
+      const empId = String((document.getElementById("kopSavEmp") || {}).value || "");
+      const customName = String((document.getElementById("kopSavCustom") || {}).value || "").trim();
+      const emp = (state.employees || []).find(function (e) { return e.id === empId; });
+      const empName = customName || (emp ? emp.name : "");
+      const type = String((document.getElementById("kopSavType") || {}).value || "Wajib");
+      const amount = Math.round(Number((document.getElementById("kopSavAmount") || {}).value) || 0);
+      const note = String((document.getElementById("kopSavNote") || {}).value || "").trim();
+      if (!empName || amount <= 0) {
+        showToast("Pilih/isi nama anggota dan nominal > 0.");
+        return;
+      }
+      state.koperasiSavings.unshift({
+        id: "KSAV-" + String(Date.now()).slice(-6),
+        date: date,
+        employeeId: customName ? "" : (emp ? emp.id : ""),
+        employeeName: empName,
+        type: type,
+        amount: amount,
+        note: note
+      });
+      persistLocalState({ immediateCloud: true });
+      showToast((type === "Penarikan" ? "Penarikan simpanan " : "Setoran simpanan ") + empName + " (" + formatRupiah(amount) + ") dicatat.");
+      renderApp();
+    }
+
+    function deleteKoperasiSaving(id) {
+      if (!confirm("Hapus catatan simpanan koperasi ini?")) return;
+      ensureKoperasiState();
+      state.koperasiSavings = state.koperasiSavings.filter(function (x) { return x.id !== id; });
+      persistLocalState({ immediateCloud: true });
+      showToast("Catatan simpanan dihapus.");
+      renderApp();
+    }
+
+    function addKoperasiLoan(event) {
+      event.preventDefault();
+      ensureKoperasiState();
+      const date = String((document.getElementById("kopLoanDate") || {}).value || todayISO());
+      const empId = String((document.getElementById("kopLoanEmp") || {}).value || "");
+      const customName = String((document.getElementById("kopLoanCustom") || {}).value || "").trim();
+      const emp = (state.employees || []).find(function (e) { return e.id === empId; });
+      const empName = customName || (emp ? emp.name : "");
+      const amount = Math.round(Number((document.getElementById("kopLoanAmount") || {}).value) || 0);
+      const feeAmount = Math.max(0, Math.round(Number((document.getElementById("kopLoanFee") || {}).value) || 0));
+      const tenorMonths = Math.max(1, parseInt((document.getElementById("kopLoanTenor") || {}).value, 10) || 1);
+      const note = String((document.getElementById("kopLoanNote") || {}).value || "").trim();
+      if (!empName || amount <= 0) {
+        showToast("Pilih/isi nama peminjam dan nominal > 0.");
+        return;
+      }
+      state.koperasiLoans.unshift({
+        id: "KLOAN-" + String(Date.now()).slice(-6),
+        date: date,
+        employeeId: customName ? "" : (emp ? emp.id : ""),
+        employeeName: empName,
+        amount: amount,
+        feeAmount: feeAmount,
+        tenorMonths: tenorMonths,
+        paidAmount: 0,
+        status: "Aktif",
+        note: note,
+        payments: []
+      });
+      persistLocalState({ immediateCloud: true });
+      showToast("Pinjaman koperasi " + empName + " (" + formatRupiah(amount) + ") dicatat.");
+      renderApp();
+    }
+
+    function payKoperasiLoanInstallment(id) {
+      ensureKoperasiState();
+      const loan = state.koperasiLoans.find(function (x) { return x.id === id; });
+      if (!loan) return;
+      const totalDue = Math.round((Number(loan.amount) || 0) + (Number(loan.feeAmount) || 0));
+      const remaining = Math.max(0, totalDue - Math.round(Number(loan.paidAmount) || 0));
+      if (remaining <= 0) {
+        showToast("Pinjaman ini sudah lunas.");
+        return;
+      }
+      const suggested = Math.min(remaining, Math.ceil(totalDue / Math.max(1, Number(loan.tenorMonths) || 1)));
+      const input = prompt("Masukkan nominal cicilan untuk " + loan.employeeName + " (Sisa: " + formatRupiah(remaining) + "):", String(suggested));
+      if (input === null) return;
+      const payAmt = Math.min(remaining, Math.max(0, Math.round(Number(String(input).replace(/[^0-9]/g, "")) || 0)));
+      if (payAmt <= 0) {
+        showToast("Nominal cicilan tidak valid.");
+        return;
+      }
+      if (!Array.isArray(loan.payments)) loan.payments = [];
+      loan.payments.push({ date: todayISO(), amount: payAmt, note: "Cicilan ke-" + (loan.payments.length + 1) });
+      loan.paidAmount = Math.round(Number(loan.paidAmount) || 0) + payAmt;
+      if (loan.paidAmount >= totalDue) loan.status = "Lunas";
+      persistLocalState({ immediateCloud: true });
+      showToast("Cicilan " + formatRupiah(payAmt) + " tercatat. Sisa: " + formatRupiah(Math.max(0, totalDue - loan.paidAmount)) + ".");
+      renderApp();
+    }
+
+    function markKoperasiLoanPaid(id) {
+      ensureKoperasiState();
+      const loan = state.koperasiLoans.find(function (x) { return x.id === id; });
+      if (!loan) return;
+      const totalDue = Math.round((Number(loan.amount) || 0) + (Number(loan.feeAmount) || 0));
+      const remaining = Math.max(0, totalDue - Math.round(Number(loan.paidAmount) || 0));
+      if (remaining <= 0) return;
+      if (!confirm("Tandai pinjaman " + loan.employeeName + " LUNAS (sisa " + formatRupiah(remaining) + ")?")) return;
+      if (!Array.isArray(loan.payments)) loan.payments = [];
+      loan.payments.push({ date: todayISO(), amount: remaining, note: "Pelunasan penuh" });
+      loan.paidAmount = totalDue;
+      loan.status = "Lunas";
+      persistLocalState({ immediateCloud: true });
+      showToast("Pinjaman " + loan.employeeName + " ditandai Lunas.");
+      renderApp();
+    }
+
+    function deleteKoperasiLoan(id) {
+      if (!confirm("Hapus catatan pinjaman koperasi ini?")) return;
+      ensureKoperasiState();
+      state.koperasiLoans = state.koperasiLoans.filter(function (x) { return x.id !== id; });
+      persistLocalState({ immediateCloud: true });
+      showToast("Catatan pinjaman dihapus.");
+      renderApp();
+    }
+
+    function addKoperasiCash(event) {
+      event.preventDefault();
+      ensureKoperasiState();
+      const date = String((document.getElementById("kopCashDate") || {}).value || todayISO());
+      const type = String((document.getElementById("kopCashType") || {}).value || "Masuk");
+      const desc = String((document.getElementById("kopCashDesc") || {}).value || "").trim();
+      const amount = Math.round(Number((document.getElementById("kopCashAmount") || {}).value) || 0);
+      if (!desc || amount <= 0) {
+        showToast("Isi keterangan dan nominal > 0.");
+        return;
+      }
+      state.koperasiCash.unshift({
+        id: "KCASH-" + String(Date.now()).slice(-6),
+        date: date,
+        type: type,
+        desc: desc,
+        amount: amount
+      });
+      persistLocalState({ immediateCloud: true });
+      showToast("Kas koperasi (" + type + " " + formatRupiah(amount) + ") dicatat.");
+      renderApp();
+    }
+
+    function deleteKoperasiCash(id) {
+      if (!confirm("Hapus catatan kas koperasi ini?")) return;
+      ensureKoperasiState();
+      state.koperasiCash = state.koperasiCash.filter(function (x) { return x.id !== id; });
+      persistLocalState({ immediateCloud: true });
+      showToast("Catatan kas koperasi dihapus.");
+      renderApp();
+    }
+
+    function computeKoperasiSummary() {
+      ensureKoperasiState();
+      const byMember = {};
+      let totalPokok = 0, totalWajib = 0, totalSukarela = 0, totalTarik = 0;
+      state.koperasiSavings.forEach(function (s) {
+        const amt = Math.round(Number(s.amount) || 0);
+        const key = String(s.employeeName || "Anggota").trim();
+        if (!byMember[key]) byMember[key] = { name: key, pokok: 0, wajib: 0, sukarela: 0, tarik: 0, loanRemaining: 0, feeRealized: 0 };
+        if (s.type === "Pokok") { totalPokok += amt; byMember[key].pokok += amt; }
+        else if (s.type === "Wajib") { totalWajib += amt; byMember[key].wajib += amt; }
+        else if (s.type === "Sukarela") { totalSukarela += amt; byMember[key].sukarela += amt; }
+        else if (s.type === "Penarikan") { totalTarik += amt; byMember[key].tarik += amt; }
+      });
+      const netSavings = totalPokok + totalWajib + totalSukarela - totalTarik;
+
+      let totalLoanPrincipal = 0, totalLoanFee = 0, totalLoanPaid = 0, totalLoanRemaining = 0, activeLoans = 0;
+      state.koperasiLoans.forEach(function (l) {
+        const p = Math.round(Number(l.amount) || 0);
+        const f = Math.round(Number(l.feeAmount) || 0);
+        const due = p + f;
+        const paid = Math.min(due, Math.round(Number(l.paidAmount) || 0));
+        const rem = Math.max(0, due - paid);
+        totalLoanPrincipal += p;
+        totalLoanFee += f;
+        totalLoanPaid += paid;
+        totalLoanRemaining += rem;
+        if (rem > 0) activeLoans++;
+        const key = String(l.employeeName || "Anggota").trim();
+        if (!byMember[key]) byMember[key] = { name: key, pokok: 0, wajib: 0, sukarela: 0, tarik: 0, loanRemaining: 0, feeRealized: 0 };
+        byMember[key].loanRemaining += rem;
+        if (due > 0 && f > 0) {
+          byMember[key].feeRealized += Math.round(f * (paid / due));
+        }
+      });
+
+      let cashIn = 0, cashOut = 0;
+      state.koperasiCash.forEach(function (c) {
+        const amt = Math.round(Number(c.amount) || 0);
+        if (c.type === "Masuk") cashIn += amt;
+        else cashOut += amt;
+      });
+
+      const feeRealized = state.koperasiLoans.reduce(function (sum, l) {
+        const p = Math.round(Number(l.amount) || 0);
+        const f = Math.round(Number(l.feeAmount) || 0);
+        const due = p + f;
+        if (due <= 0 || f <= 0) return sum;
+        const paid = Math.min(due, Math.round(Number(l.paidAmount) || 0));
+        return sum + Math.round(f * (paid / due));
+      }, 0);
+
+      const saldoKasKoperasi = netSavings + totalLoanPaid + cashIn - totalLoanPrincipal - cashOut;
+      const estimasiShu = feeRealized + cashIn - cashOut;
+      const memberRows = Object.keys(byMember).sort().map(function (k) {
+        const m = byMember[k];
+        m.netSavings = m.pokok + m.wajib + m.sukarela - m.tarik;
+        return m;
+      });
+      return {
+        totalPokok, totalWajib, totalSukarela, totalTarik, netSavings,
+        totalLoanPrincipal, totalLoanFee, totalLoanPaid, totalLoanRemaining, activeLoans,
+        cashIn, cashOut, feeRealized, saldoKasKoperasi, estimasiShu, memberRows
+      };
+    }
+
+    function printKoperasiReport() {
+      const s = computeKoperasiSummary();
+      const rows = s.memberRows.map(function (m, idx) {
+        return '<tr>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:center;">' + (idx + 1) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;font-weight:700;">' + escapeHtml(m.name) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">' + formatRupiah(m.pokok) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">' + formatRupiah(m.wajib) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">' + formatRupiah(m.sukarela) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;color:#b91c1c;">' + formatRupiah(m.tarik) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;font-weight:800;">' + formatRupiah(m.netSavings) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;color:#b45309;font-weight:700;">' + formatRupiah(m.loanRemaining) + '</td>' +
+        '</tr>';
+      }).join("");
+      const compName = (state.brand && state.brand.name) || "CV. MUSTOFA JAYA TEKNIK";
+      const html =
+        '<div style="font-family:Inter,Arial,sans-serif;color:#0f172a;padding:10px;">' +
+          '<div style="border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:flex-end;">' +
+            '<div><div style="font-size:16px;font-weight:900;">REKAP KOPERASI KARYAWAN</div><div style="font-size:11px;color:#475569;">' + escapeHtml(compName) + ' &mdash; Pembukuan Terpisah (Non-Jurnal CV)</div></div>' +
+            '<div style="font-size:11px;font-weight:700;">Per Tanggal: ' + escapeHtml(todayISO()) + '</div>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;font-size:11px;">' +
+            '<div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><div style="color:#64748b;font-weight:700;">Total Simpanan Bersih</div><div style="font-size:13px;font-weight:900;color:#047857;">' + formatRupiah(s.netSavings) + '</div></div>' +
+            '<div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><div style="color:#64748b;font-weight:700;">Sisa Pinjaman Berjalan</div><div style="font-size:13px;font-weight:900;color:#b45309;">' + formatRupiah(s.totalLoanRemaining) + '</div></div>' +
+            '<div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><div style="color:#64748b;font-weight:700;">Saldo Kas Koperasi</div><div style="font-size:13px;font-weight:900;color:#0369a1;">' + formatRupiah(s.saldoKasKoperasi) + '</div></div>' +
+            '<div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><div style="color:#64748b;font-weight:700;">Estimasi SHU</div><div style="font-size:13px;font-weight:900;">' + formatRupiah(s.estimasiShu) + '</div></div>' +
+          '</div>' +
+          '<table style="width:100%;border-collapse:collapse;font-size:11px;">' +
+            '<thead><tr style="background:#f1f5f9;">' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;width:36px;">No</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:left;">Nama Anggota</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">Pokok</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">Wajib</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">Sukarela</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">Penarikan</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">Saldo Simpanan</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">Sisa Pinjaman</th>' +
+            '</tr></thead>' +
+            '<tbody>' + (rows || '<tr><td colspan="8" style="border:1px solid #cbd5e1;padding:14px;text-align:center;color:#64748b;">Belum ada data anggota koperasi.</td></tr>') + '</tbody>' +
+          '</table>' +
+          '<div style="display:flex;justify-content:space-between;margin-top:34px;font-size:11px;text-align:center;">' +
+            '<div style="width:35%;"><div>Bendahara Koperasi,</div><div style="height:54px;"></div><div style="border-top:1px solid #0f172a;padding-top:3px;">( ________________ )</div></div>' +
+            '<div style="width:35%;"><div>Ketua Koperasi,</div><div style="height:54px;"></div><div style="border-top:1px solid #0f172a;padding-top:3px;">( ________________ )</div></div>' +
+          '</div>' +
+        '</div>';
+      openPrintModal("Rekap Koperasi Karyawan", html);
+    }
+
+    function computeKoperasiShuDistribution(summary) {
+      ensureKoperasiState();
+      const cfg = state.koperasiShuConfig;
+      const pctCadangan = Number(cfg.pctCadangan) || 0;
+      const pctPengurus = Number(cfg.pctPengurus) || 0;
+      const pctModal = Number(cfg.pctModal) || 0;
+      const pctUsaha = Number(cfg.pctUsaha) || 0;
+      const pctSum = Math.round((pctCadangan + pctPengurus + pctModal + pctUsaha) * 100) / 100;
+      const overrideVal = Math.round(Number(cfg.overrideTotalShu) || 0);
+      const totalShuPool = overrideVal > 0 ? overrideVal : Math.max(0, Math.round(summary.estimasiShu || 0));
+
+      const poolCadangan = Math.round(totalShuPool * (pctCadangan / 100));
+      const poolPengurus = Math.round(totalShuPool * (pctPengurus / 100));
+      const poolModal = Math.round(totalShuPool * (pctModal / 100));
+      const poolUsaha = Math.round(totalShuPool * (pctUsaha / 100));
+
+      const sumPositiveSavings = summary.memberRows.reduce(function (acc, m) { return acc + Math.max(0, m.netSavings || 0); }, 0);
+      const sumFeeRealized = summary.memberRows.reduce(function (acc, m) { return acc + Math.max(0, m.feeRealized || 0); }, 0);
+
+      const rows = summary.memberRows.map(function (m) {
+        const sav = Math.max(0, m.netSavings || 0);
+        const fee = Math.max(0, m.feeRealized || 0);
+        const modalShare = sumPositiveSavings > 0 ? (sav / sumPositiveSavings) : 0;
+        const usahaShare = sumFeeRealized > 0 ? (fee / sumFeeRealized) : 0;
+        const shuModal = sumPositiveSavings > 0 ? Math.round(poolModal * modalShare) : 0;
+        const shuUsaha = sumFeeRealized > 0 ? Math.round(poolUsaha * usahaShare) : 0;
+        return {
+          name: m.name,
+          netSavings: sav,
+          feeRealized: fee,
+          modalPct: modalShare * 100,
+          usahaPct: usahaShare * 100,
+          shuModal: shuModal,
+          shuUsaha: shuUsaha,
+          shuTotal: shuModal + shuUsaha
+        };
+      });
+
+      const totalDistributed = rows.reduce(function (acc, r) { return acc + r.shuTotal; }, 0);
+      return {
+        cfg, pctCadangan, pctPengurus, pctModal, pctUsaha, pctSum, overrideVal,
+        totalShuPool, poolCadangan, poolPengurus, poolModal, poolUsaha,
+        sumPositiveSavings, sumFeeRealized, rows, totalDistributed
+      };
+    }
+
+    function printKoperasiShuList() {
+      const s = computeKoperasiSummary();
+      const d = computeKoperasiShuDistribution(s);
+      const compName = (state.brand && state.brand.name) || "CV. MUSTOFA JAYA TEKNIK";
+      const trs = d.rows.map(function (r, idx) {
+        return '<tr>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:center;">' + (idx + 1) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;font-weight:700;">' + escapeHtml(r.name) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">' + formatRupiah(r.netSavings) + ' <span style="color:#64748b;font-size:9px;">(' + r.modalPct.toFixed(1) + '%)</span></td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">' + formatRupiah(r.feeRealized) + ' <span style="color:#64748b;font-size:9px;">(' + r.usahaPct.toFixed(1) + '%)</span></td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">' + formatRupiah(r.shuModal) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">' + formatRupiah(r.shuUsaha) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;font-weight:900;color:#047857;">' + formatRupiah(r.shuTotal) + '</td>' +
+          '<td style="border:1px solid #cbd5e1;padding:12px 8px;width:110px;"></td>' +
+        '</tr>';
+      }).join("");
+      const html =
+        '<div style="font-family:Inter,Arial,sans-serif;color:#0f172a;padding:10px;">' +
+          '<div style="border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:flex-end;">' +
+            '<div><div style="font-size:16px;font-weight:900;">DAFTAR PEMBAGIAN SHU KOPERASI KARYAWAN</div><div style="font-size:11px;color:#475569;">' + escapeHtml(compName) + ' &mdash; Pembukuan Terpisah (Non-Jurnal CV)</div></div>' +
+            '<div style="font-size:11px;font-weight:700;">Tanggal: ' + escapeHtml(todayISO()) + '</div>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;font-size:10.5px;">' +
+            '<div style="border:1px solid #cbd5e1;border-radius:6px;padding:7px;"><div style="color:#64748b;font-weight:700;">Total SHU Dibagi</div><div style="font-size:13px;font-weight:900;">' + formatRupiah(d.totalShuPool) + '</div></div>' +
+            '<div style="border:1px solid #cbd5e1;border-radius:6px;padding:7px;"><div style="color:#64748b;font-weight:700;">Cadangan (' + d.pctCadangan + '%) / Pengurus (' + d.pctPengurus + '%)</div><div style="font-size:11.5px;font-weight:800;">' + formatRupiah(d.poolCadangan) + ' / ' + formatRupiah(d.poolPengurus) + '</div></div>' +
+            '<div style="border:1px solid #cbd5e1;border-radius:6px;padding:7px;"><div style="color:#64748b;font-weight:700;">Porsi Jasa Modal (' + d.pctModal + '%)</div><div style="font-size:12px;font-weight:900;color:#0369a1;">' + formatRupiah(d.poolModal) + '</div></div>' +
+            '<div style="border:1px solid #cbd5e1;border-radius:6px;padding:7px;"><div style="color:#64748b;font-weight:700;">Porsi Jasa Usaha (' + d.pctUsaha + '%)</div><div style="font-size:12px;font-weight:900;color:#b45309;">' + formatRupiah(d.poolUsaha) + '</div></div>' +
+          '</div>' +
+          '<table style="width:100%;border-collapse:collapse;font-size:10.5px;">' +
+            '<thead><tr style="background:#f1f5f9;">' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;width:30px;">No</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:left;">Nama Anggota</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">Simpanan (%)</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">Jasa Pinj. (%)</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">SHU Modal</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">SHU Usaha</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:right;">Total Diterima</th>' +
+              '<th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:center;">TTD Penerima</th>' +
+            '</tr></thead>' +
+            '<tbody>' + (trs || '<tr><td colspan="8" style="border:1px solid #cbd5e1;padding:12px;text-align:center;color:#64748b;">Belum ada data anggota.</td></tr>') +
+              '<tr style="background:#ecfdf5;font-weight:900;"><td colspan="6" style="border:1px solid #cbd5e1;padding:7px 8px;text-align:right;">TOTAL SHU DIBAGIKAN KE ANGGOTA</td><td style="border:1px solid #cbd5e1;padding:7px 8px;text-align:right;color:#047857;">' + formatRupiah(d.totalDistributed) + '</td><td style="border:1px solid #cbd5e1;"></td></tr>' +
+            '</tbody>' +
+          '</table>' +
+          '<div style="display:flex;justify-content:space-between;margin-top:30px;font-size:11px;text-align:center;">' +
+            '<div style="width:35%;"><div>Bendahara Koperasi,</div><div style="height:50px;"></div><div style="border-top:1px solid #0f172a;padding-top:3px;">( ________________ )</div></div>' +
+            '<div style="width:35%;"><div>Ketua Koperasi,</div><div style="height:50px;"></div><div style="border-top:1px solid #0f172a;padding-top:3px;">( ________________ )</div></div>' +
+          '</div>' +
+        '</div>';
+      openPrintModal("Daftar Pembagian SHU Koperasi", html);
+    }
+
+    function renderKoperasiView() {
+      ensureKoperasiState();
+      const s = computeKoperasiSummary();
+      const shu = computeKoperasiShuDistribution(s);
+      const empOpts = '<option value="">-- Pilih Karyawan --</option>' +
+        (state.employees || []).map(function (e) {
+          return '<option value="' + escapeHtml(e.id) + '">' + escapeHtml(e.nik + " — " + e.name) + '</option>';
+        }).join("");
+
+      const memberRowsHtml = s.memberRows.length === 0
+        ? '<tr><td colspan="7" class="py-6 text-center text-slate-400">Belum ada anggota. Catat setoran simpanan pertama di form kiri.</td></tr>'
+        : s.memberRows.map(function (m) {
+            return '<tr class="border-b border-slate-100 hover:bg-slate-50">' +
+              '<td class="py-2 px-3 font-bold text-slate-900">' + escapeHtml(m.name) + '</td>' +
+              '<td class="py-2 px-3 text-right">' + formatRupiah(m.pokok) + '</td>' +
+              '<td class="py-2 px-3 text-right">' + formatRupiah(m.wajib) + '</td>' +
+              '<td class="py-2 px-3 text-right">' + formatRupiah(m.sukarela) + '</td>' +
+              '<td class="py-2 px-3 text-right text-rose-600">' + (m.tarik > 0 ? '-' : '') + formatRupiah(m.tarik) + '</td>' +
+              '<td class="py-2 px-3 text-right font-black text-emerald-700">' + formatRupiah(m.netSavings) + '</td>' +
+              '<td class="py-2 px-3 text-right font-bold ' + (m.loanRemaining > 0 ? 'text-amber-700' : 'text-slate-400') + '">' + formatRupiah(m.loanRemaining) + '</td>' +
+            '</tr>';
+          }).join("");
+
+      const savRowsHtml = state.koperasiSavings.length === 0
+        ? '<tr><td colspan="5" class="py-5 text-center text-slate-400">Belum ada riwayat simpanan.</td></tr>'
+        : state.koperasiSavings.slice(0, 50).map(function (sv) {
+            const isOut = sv.type === "Penarikan";
+            return '<tr class="border-b border-slate-100">' +
+              '<td class="py-1.5 px-2.5 whitespace-nowrap text-slate-600">' + escapeHtml(sv.date) + '</td>' +
+              '<td class="py-1.5 px-2.5 font-semibold text-slate-900">' + escapeHtml(sv.employeeName) + '</td>' +
+              '<td class="py-1.5 px-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ' + (isOut ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800') + '">' + escapeHtml(sv.type) + '</span>' + (sv.note ? '<div class="text-[10px] text-slate-400">' + escapeHtml(sv.note) + '</div>' : '') + '</td>' +
+              '<td class="py-1.5 px-2.5 text-right font-bold ' + (isOut ? 'text-rose-700' : 'text-emerald-700') + '">' + (isOut ? '-' : '+') + formatRupiah(sv.amount) + '</td>' +
+              '<td class="py-1.5 px-2.5 text-right"><button type="button" onclick="deleteKoperasiSaving(\'' + escapeHtml(sv.id) + '\')" class="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button></td>' +
+            '</tr>';
+          }).join("");
+
+      const loanRowsHtml = state.koperasiLoans.length === 0
+        ? '<tr><td colspan="6" class="py-5 text-center text-slate-400">Belum ada pinjaman koperasi.</td></tr>'
+        : state.koperasiLoans.map(function (l) {
+            const totalDue = Math.round((Number(l.amount) || 0) + (Number(l.feeAmount) || 0));
+            const paid = Math.min(totalDue, Math.round(Number(l.paidAmount) || 0));
+            const rem = Math.max(0, totalDue - paid);
+            const isPaid = rem <= 0;
+            return '<tr class="border-b border-slate-100">' +
+              '<td class="py-2 px-2.5 whitespace-nowrap text-slate-600">' + escapeHtml(l.date) + '</td>' +
+              '<td class="py-2 px-2.5"><div class="font-bold text-slate-900">' + escapeHtml(l.employeeName) + '</div>' + (l.note ? '<div class="text-[10px] text-slate-400">' + escapeHtml(l.note) + '</div>' : '') + '</td>' +
+              '<td class="py-2 px-2.5 text-right"><div>' + formatRupiah(l.amount) + '</div>' + ((Number(l.feeAmount) || 0) > 0 ? '<div class="text-[10px] text-slate-500">+Jasa ' + formatRupiah(l.feeAmount) + ' (' + (l.tenorMonths || 1) + ' bln)</div>' : '<div class="text-[10px] text-slate-400">' + (l.tenorMonths || 1) + ' bln</div>') + '</td>' +
+              '<td class="py-2 px-2.5 text-right font-bold ' + (isPaid ? 'text-emerald-700' : 'text-amber-700') + '">' + formatRupiah(rem) + '</td>' +
+              '<td class="py-2 px-2.5 text-center"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ' + (isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800') + '">' + (isPaid ? 'Lunas' : 'Aktif') + '</span></td>' +
+              '<td class="py-2 px-2.5 text-right whitespace-nowrap space-x-1">' +
+                (!isPaid ? '<button type="button" onclick="payKoperasiLoanInstallment(\'' + escapeHtml(l.id) + '\')" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold cursor-pointer">+ Cicil</button>' : '') +
+                (!isPaid ? '<button type="button" onclick="markKoperasiLoanPaid(\'' + escapeHtml(l.id) + '\')" class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer">Lunas</button>' : '') +
+                '<button type="button" onclick="deleteKoperasiLoan(\'' + escapeHtml(l.id) + '\')" class="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button>' +
+              '</td>' +
+            '</tr>';
+          }).join("");
+
+      const cashRowsHtml = state.koperasiCash.length === 0
+        ? '<tr><td colspan="4" class="py-5 text-center text-slate-400">Belum ada kas operasional koperasi.</td></tr>'
+        : state.koperasiCash.map(function (c) {
+            const isIn = c.type === "Masuk";
+            return '<tr class="border-b border-slate-100">' +
+              '<td class="py-1.5 px-2.5 whitespace-nowrap text-slate-600">' + escapeHtml(c.date) + '</td>' +
+              '<td class="py-1.5 px-2.5 font-semibold text-slate-800">' + escapeHtml(c.desc) + '</td>' +
+              '<td class="py-1.5 px-2.5 text-right font-bold ' + (isIn ? 'text-emerald-700' : 'text-rose-700') + '">' + (isIn ? '+' : '-') + formatRupiah(c.amount) + '</td>' +
+              '<td class="py-1.5 px-2.5 text-right"><button type="button" onclick="deleteKoperasiCash(\'' + escapeHtml(c.id) + '\')" class="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer">Hapus</button></td>' +
+            '</tr>';
+          }).join("");
+
+      return '<div class="space-y-6">' +
+        '<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4 border border-slate-200/80 shadow-xs">' +
+          '<div>' +
+            '<div class="flex flex-wrap items-center gap-2">' +
+              '<h2 class="text-base font-black text-slate-900">Koperasi Karyawan</h2>' +
+              '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Non-Jurnal &middot; Terpisah dari Kas CV</span>' +
+            '</div>' +
+            '<p class="text-xs text-slate-500 mt-0.5">Kelola simpanan pokok/wajib/sukarela, pinjaman &amp; cicilan, serta kas operasional / estimasi SHU tanpa memengaruhi Neraca maupun Pajak CV.</p>' +
+          '</div>' +
+          '<button type="button" onclick="printKoperasiReport()" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">Cetak Rekap Koperasi</button>' +
+        '</div>' +
+
+        '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">' +
+          '<div class="rounded-2xl bg-white p-4 border border-slate-200 shadow-xs"><div class="text-[11px] font-bold text-slate-500 uppercase">Total Simpanan Bersih</div><div class="text-xl font-black text-emerald-700 mt-1">' + formatRupiah(s.netSavings) + '</div><div class="text-[10px] text-slate-400 mt-0.5">' + s.memberRows.length + ' anggota tercatat</div></div>' +
+          '<div class="rounded-2xl bg-white p-4 border border-slate-200 shadow-xs"><div class="text-[11px] font-bold text-slate-500 uppercase">Sisa Pinjaman Berjalan</div><div class="text-xl font-black text-amber-700 mt-1">' + formatRupiah(s.totalLoanRemaining) + '</div><div class="text-[10px] text-slate-400 mt-0.5">' + s.activeLoans + ' pinjaman aktif</div></div>' +
+          '<div class="rounded-2xl bg-white p-4 border border-slate-200 shadow-xs"><div class="text-[11px] font-bold text-slate-500 uppercase">Saldo Kas Koperasi</div><div class="text-xl font-black text-sky-700 mt-1">' + formatRupiah(s.saldoKasKoperasi) + '</div><div class="text-[10px] text-slate-400 mt-0.5">Terpisah dari Kas CV</div></div>' +
+          '<div class="rounded-2xl bg-white p-4 border border-slate-200 shadow-xs"><div class="text-[11px] font-bold text-slate-500 uppercase">Estimasi SHU</div><div class="text-xl font-black text-slate-900 mt-1">' + formatRupiah(s.estimasiShu) + '</div><div class="text-[10px] text-slate-400 mt-0.5">Jasa terealisasi + kas masuk &minus; biaya</div></div>' +
+        '</div>' +
+
+        '<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">' +
+          '<div class="lg:col-span-4 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-3">' +
+            '<h3 class="text-sm font-extrabold text-slate-900">1. Setor / Tarik Simpanan Anggota</h3>' +
+            '<form onsubmit="addKoperasiSaving(event)" class="space-y-2.5 text-xs">' +
+              '<div class="grid grid-cols-2 gap-2"><div><label class="block font-bold mb-1">Tanggal</label><input id="kopSavDate" type="date" value="' + todayISO() + '" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5" required /></div><div><label class="block font-bold mb-1">Jenis</label><select id="kopSavType" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 bg-white font-semibold"><option value="Pokok">Simpanan Pokok</option><option value="Wajib" selected>Simpanan Wajib</option><option value="Sukarela">Simpanan Sukarela</option><option value="Penarikan">Penarikan</option></select></div></div>' +
+              '<div><label class="block font-bold mb-1">Pilih Anggota (Master Karyawan)</label><select id="kopSavEmp" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 bg-white">' + empOpts + '</select></div>' +
+              '<div><label class="block font-bold mb-1">Atau Nama Manual</label><input id="kopSavCustom" type="text" placeholder="Kosongkan jika sudah pilih di atas" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5" /></div>' +
+              '<div><label class="block font-bold mb-1">Nominal (Rp)</label><input id="kopSavAmount" type="number" min="1" required placeholder="50000" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold" /></div>' +
+              '<div><label class="block font-bold mb-1">Catatan (Opsional)</label><input id="kopSavNote" type="text" placeholder="Contoh: Wajib bulan Des 2026" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5" /></div>' +
+              '<button type="submit" class="w-full py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold cursor-pointer">Simpan Transaksi Simpanan</button>' +
+            '</form>' +
+          '</div>' +
+          '<div class="lg:col-span-8 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto space-y-3">' +
+            '<h3 class="text-sm font-extrabold text-slate-900">Rekap Saldo Simpanan &amp; Pinjaman Per Anggota</h3>' +
+            '<table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">Anggota</th><th class="py-2 px-3 text-right">Pokok</th><th class="py-2 px-3 text-right">Wajib</th><th class="py-2 px-3 text-right">Sukarela</th><th class="py-2 px-3 text-right">Tarik</th><th class="py-2 px-3 text-right">Saldo</th><th class="py-2 px-3 text-right">Sisa Pinj.</th></tr></thead><tbody>' + memberRowsHtml + '</tbody></table>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">' +
+          '<div class="lg:col-span-4 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-3">' +
+            '<h3 class="text-sm font-extrabold text-slate-900">2. Catat Pinjaman Karyawan</h3>' +
+            '<form onsubmit="addKoperasiLoan(event)" class="space-y-2.5 text-xs">' +
+              '<div class="grid grid-cols-2 gap-2"><div><label class="block font-bold mb-1">Tanggal</label><input id="kopLoanDate" type="date" value="' + todayISO() + '" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5" required /></div><div><label class="block font-bold mb-1">Tenor (Bln)</label><input id="kopLoanTenor" type="number" min="1" value="6" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold" /></div></div>' +
+              '<div><label class="block font-bold mb-1">Pilih Peminjam</label><select id="kopLoanEmp" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 bg-white">' + empOpts + '</select></div>' +
+              '<div><label class="block font-bold mb-1">Atau Nama Manual</label><input id="kopLoanCustom" type="text" placeholder="Kosongkan jika sudah pilih di atas" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5" /></div>' +
+              '<div class="grid grid-cols-2 gap-2"><div><label class="block font-bold mb-1">Pokok Pinjaman (Rp)</label><input id="kopLoanAmount" type="number" min="1" required placeholder="500000" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold" /></div><div><label class="block font-bold mb-1">Jasa / Bunga (Rp)</label><input id="kopLoanFee" type="number" min="0" value="0" placeholder="0" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5" /></div></div>' +
+              '<div><label class="block font-bold mb-1">Keperluan / Keterangan</label><input id="kopLoanNote" type="text" placeholder="Contoh: Biaya sekolah / darurat" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5" /></div>' +
+              '<button type="submit" class="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold cursor-pointer">Catat Pinjaman Baru</button>' +
+            '</form>' +
+          '</div>' +
+          '<div class="lg:col-span-8 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto space-y-3">' +
+            '<h3 class="text-sm font-extrabold text-slate-900">Daftar Pinjaman &amp; Cicilan (' + state.koperasiLoans.length + ')</h3>' +
+            '<table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-2.5">Tanggal</th><th class="py-2 px-2.5">Anggota</th><th class="py-2 px-2.5 text-right">Pinjaman</th><th class="py-2 px-2.5 text-right">Sisa</th><th class="py-2 px-2.5 text-center">Status</th><th class="py-2 px-2.5 text-right">Aksi</th></tr></thead><tbody>' + loanRowsHtml + '</tbody></table>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">' +
+          '<div class="lg:col-span-6 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs overflow-x-auto space-y-3">' +
+            '<h3 class="text-sm font-extrabold text-slate-900">Riwayat Transaksi Simpanan</h3>' +
+            '<table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-2.5">Tanggal</th><th class="py-2 px-2.5">Anggota</th><th class="py-2 px-2.5">Jenis</th><th class="py-2 px-2.5 text-right">Nominal</th><th class="py-2 px-2.5 text-right">Aksi</th></tr></thead><tbody>' + savRowsHtml + '</tbody></table>' +
+          '</div>' +
+          '<div class="lg:col-span-6 rounded-2xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-3">' +
+            '<h3 class="text-sm font-extrabold text-slate-900">3. Kas Operasional Koperasi (Pendukung SHU)</h3>' +
+            '<form onsubmit="addKoperasiCash(event)" class="grid grid-cols-12 gap-2 text-xs">' +
+              '<input id="kopCashDate" type="date" value="' + todayISO() + '" class="col-span-4 rounded-lg border border-slate-300 px-2 py-1.5" required />' +
+              '<select id="kopCashType" class="col-span-3 rounded-lg border border-slate-300 px-2 py-1.5 bg-white font-bold"><option value="Masuk">Masuk</option><option value="Keluar">Keluar</option></select>' +
+              '<input id="kopCashAmount" type="number" min="1" placeholder="Nominal Rp" class="col-span-5 rounded-lg border border-slate-300 px-2 py-1.5 font-bold" required />' +
+              '<input id="kopCashDesc" type="text" placeholder="Keterangan (mis. Laba kantin / biaya rapat)" class="col-span-9 rounded-lg border border-slate-300 px-2 py-1.5" required />' +
+              '<button type="submit" class="col-span-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer">Catat</button>' +
+            '</form>' +
+            '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-2.5">Tanggal</th><th class="py-2 px-2.5">Keterangan</th><th class="py-2 px-2.5 text-right">Nominal</th><th class="py-2 px-2.5 text-right">Aksi</th></tr></thead><tbody>' + cashRowsHtml + '</tbody></table></div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="rounded-2xl bg-white p-5 border border-emerald-200 shadow-xs space-y-4">' +
+          '<div class="flex flex-wrap items-center justify-between gap-3">' +
+            '<div>' +
+              '<h3 class="text-sm font-black text-slate-900">4. Form &amp; Kalkulator Pembagian SHU Per Anggota</h3>' +
+              '<p class="text-[11px] text-slate-500">Atur persentase sesuai kesepakatan rapat anggota (total ideal 100%). Kosongkan/isi 0 pada Nominal SHU Manual untuk memakai Estimasi SHU otomatis.</p>' +
+            '</div>' +
+            '<button type="button" onclick="printKoperasiShuList()" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer">Cetak Daftar SHU &amp; TTD</button>' +
+          '</div>' +
+
+          '<div class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">' +
+            '<div><label class="block font-bold text-slate-700 mb-1">SHU Manual (Rp)</label><input type="number" min="0" value="' + shu.overrideVal + '" onchange="updateKoperasiShuConfig(\'overrideTotalShu\', this.value)" placeholder="0 = otomatis" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold" /></div>' +
+            '<div><label class="block font-bold text-slate-700 mb-1">Cadangan (%)</label><input type="number" min="0" step="0.5" value="' + shu.pctCadangan + '" onchange="updateKoperasiShuConfig(\'pctCadangan\', this.value)" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-center font-bold" /></div>' +
+            '<div><label class="block font-bold text-slate-700 mb-1">Pengurus (%)</label><input type="number" min="0" step="0.5" value="' + shu.pctPengurus + '" onchange="updateKoperasiShuConfig(\'pctPengurus\', this.value)" class="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-center font-bold" /></div>' +
+            '<div><label class="block font-bold text-sky-800 mb-1">Jasa Modal / Simp. (%)</label><input type="number" min="0" step="0.5" value="' + shu.pctModal + '" onchange="updateKoperasiShuConfig(\'pctModal\', this.value)" class="w-full rounded-xl border border-sky-300 bg-sky-50/40 px-2.5 py-1.5 text-center font-bold" /></div>' +
+            '<div><label class="block font-bold text-amber-800 mb-1">Jasa Usaha / Pinj. (%)</label><input type="number" min="0" step="0.5" value="' + shu.pctUsaha + '" onchange="updateKoperasiShuConfig(\'pctUsaha\', this.value)" class="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-2.5 py-1.5 text-center font-bold" /></div>' +
+          '</div>' +
+
+          (Math.abs(shu.pctSum - 100) > 0.01
+            ? '<div class="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-[11px] font-bold text-amber-900">Total persentase saat ini: ' + shu.pctSum + '% (disarankan tepat 100%).</div>'
+            : '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]"><div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-1.5">Total SHU: <strong>' + formatRupiah(shu.totalShuPool) + '</strong></div><div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-1.5">Cadangan / Pengurus: <strong>' + formatRupiah(shu.poolCadangan) + ' / ' + formatRupiah(shu.poolPengurus) + '</strong></div><div class="rounded-lg bg-sky-50 border border-sky-200 px-3 py-1.5 text-sky-900">Porsi Modal: <strong>' + formatRupiah(shu.poolModal) + '</strong></div><div class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-1.5 text-amber-900">Porsi Usaha: <strong>' + formatRupiah(shu.poolUsaha) + '</strong></div></div>') +
+
+          '<div class="overflow-x-auto">' +
+            '<table class="w-full text-xs text-left">' +
+              '<thead class="bg-slate-100 text-[10px] uppercase"><tr><th class="py-2 px-3">Anggota</th><th class="py-2 px-3 text-right">Saldo Simpanan (%)</th><th class="py-2 px-3 text-right">Jasa Pinjaman (%)</th><th class="py-2 px-3 text-right">SHU Modal</th><th class="py-2 px-3 text-right">SHU Usaha</th><th class="py-2 px-3 text-right">Total SHU Diterima</th></tr></thead>' +
+              '<tbody>' +
+                (shu.rows.length === 0
+                  ? '<tr><td colspan="6" class="py-5 text-center text-slate-400">Belum ada anggota koperasi.</td></tr>'
+                  : shu.rows.map(function (r) {
+                      return '<tr class="border-b border-slate-100 hover:bg-slate-50">' +
+                        '<td class="py-2 px-3 font-bold text-slate-900">' + escapeHtml(r.name) + '</td>' +
+                        '<td class="py-2 px-3 text-right">' + formatRupiah(r.netSavings) + ' <span class="text-[10px] text-slate-400">(' + r.modalPct.toFixed(1) + '%)</span></td>' +
+                        '<td class="py-2 px-3 text-right">' + formatRupiah(r.feeRealized) + ' <span class="text-[10px] text-slate-400">(' + r.usahaPct.toFixed(1) + '%)</span></td>' +
+                        '<td class="py-2 px-3 text-right text-sky-800 font-semibold">' + formatRupiah(r.shuModal) + '</td>' +
+                        '<td class="py-2 px-3 text-right text-amber-800 font-semibold">' + formatRupiah(r.shuUsaha) + '</td>' +
+                        '<td class="py-2 px-3 text-right font-black text-emerald-700">' + formatRupiah(r.shuTotal) + '</td>' +
+                      '</tr>';
+                    }).join("") +
+                    '<tr class="bg-emerald-50 font-black"><td colspan="5" class="py-2 px-3 text-right text-emerald-900">TOTAL DIBAGIKAN KE ANGGOTA</td><td class="py-2 px-3 text-right text-emerald-800">' + formatRupiah(shu.totalDistributed) + '</td></tr>') +
+              '</tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }
+
     function renderApp() {
       const root = document.getElementById("appRoot");
       if (!root) return;
@@ -11674,6 +12318,7 @@ END $$;`;
       else if (activeMenu === "workshop_tools") { assetsSubTab = "tools"; mainContentHtml = renderVehiclesAndAssetsView(); }
       else if (activeMenu === "invoices") mainContentHtml = renderInvoicesView();
       else if (activeMenu === "hrd") mainContentHtml = renderHrdView();
+      else if (activeMenu === "koperasi") mainContentHtml = renderKoperasiView();
       else if (activeMenu === "finance") mainContentHtml = renderFinanceView(fs);
       else if (activeMenu === "accounting") mainContentHtml = renderAccountingView(fs);
       else if (activeMenu === "tax") mainContentHtml = renderTaxView(fs);
