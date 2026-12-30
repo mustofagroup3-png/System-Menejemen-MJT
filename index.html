@@ -5216,6 +5216,98 @@ END $$;`;
 
     let editingEmployeeId = null;
     let editingPayrollId = null;
+    let payrollDraftBorongan = [];
+
+    function cleanPayrollBoronganItems(items) {
+      return (Array.isArray(items) ? items : [])
+        .map(function (it) {
+          return {
+            name: String((it && it.name) || "").trim(),
+            hp: String((it && it.hp) || "").trim(),
+            qty: Math.max(0, Number(it && it.qty) || 0),
+            rate: Math.max(0, Math.round(Number(it && it.rate) || 0))
+          };
+        })
+        .filter(function (it) { return it.name || it.hp || it.rate > 0; });
+    }
+
+    function computePayrollBoronganTotal(items) {
+      return (Array.isArray(items) ? items : []).reduce(function (sum, it) {
+        const q = Math.max(0, Number(it && it.qty) || 0);
+        const r = Math.max(0, Number(it && it.rate) || 0);
+        return sum + Math.round(q * r);
+      }, 0);
+    }
+
+    function formatBoronganRowLabel(it) {
+      const name = String((it && it.name) || "").trim();
+      const hp = String((it && it.hp) || "").trim();
+      const qty = Number(it && it.qty) || 0;
+      const parts = [];
+      if (name) parts.push(name);
+      if (hp) parts.push(hp);
+      let label = parts.join(" ") || "Borongan";
+      if (qty > 1) label += " ×" + formatQtyDecimal(qty);
+      return label;
+    }
+
+    function buildPayrollBoronganRowsHtml() {
+      if (!payrollDraftBorongan.length) {
+        return '<div class="text-[10px] text-slate-400 italic py-1 text-center">Belum ada baris borongan / bongkar. Klik <strong>+ Tambah</strong> bila ada.</div>';
+      }
+      return payrollDraftBorongan.map(function (it, idx) {
+        const sub = Math.round((Math.max(0, Number(it.qty) || 0)) * (Math.max(0, Number(it.rate) || 0)));
+        return '<div class="grid grid-cols-12 gap-1.5 items-center">' +
+          '<input type="text" list="payBorPresetList" value="' + escapeHtml(it.name || "") + '" oninput="updatePayrollBoronganField(' + idx + ', \'name\', this.value)" placeholder="hokkan / Mmi / bongkar + lak" class="col-span-4 rounded-lg border border-sky-300 bg-white px-2 py-1 text-[11px]" />' +
+          '<input type="text" value="' + escapeHtml(it.hp || "") + '" oninput="updatePayrollBoronganField(' + idx + ', \'hp\', this.value)" placeholder="4 HP" class="col-span-2 rounded-lg border border-sky-300 bg-white px-1.5 py-1 text-[11px] text-center" />' +
+          '<input type="number" min="0" step="any" value="' + escapeHtml(String(it.qty !== undefined ? it.qty : 1)) + '" oninput="updatePayrollBoronganField(' + idx + ', \'qty\', this.value)" placeholder="Qty" class="col-span-1 rounded-lg border border-sky-300 bg-white px-1 py-1 text-[11px] text-center font-bold" />' +
+          '<input type="number" min="0" step="any" value="' + escapeHtml(String(Number(it.rate) || 0)) + '" oninput="updatePayrollBoronganField(' + idx + ', \'rate\', this.value)" placeholder="Tarif (Rp)" class="col-span-3 rounded-lg border border-sky-300 bg-white px-2 py-1 text-[11px] text-right font-bold" />' +
+          '<div class="col-span-2 flex items-center justify-end gap-1">' +
+            '<span id="payBorSub_' + idx + '" class="text-[10px] font-bold text-slate-700 truncate">' + sub.toLocaleString("id-ID") + '</span>' +
+            '<button type="button" onclick="removePayrollBoronganRow(' + idx + ')" title="Hapus baris" class="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-black cursor-pointer">&times;</button>' +
+          '</div>' +
+        '</div>';
+      }).join("");
+    }
+
+    function renderPayrollBoronganRows() {
+      const box = document.getElementById("payrollBoronganList");
+      if (box) box.innerHTML = buildPayrollBoronganRowsHtml();
+      const badge = document.getElementById("payBorTotalBadge");
+      if (badge) badge.textContent = formatRupiah(computePayrollBoronganTotal(payrollDraftBorongan));
+    }
+
+    function addPayrollBoronganRow() {
+      payrollDraftBorongan.push({ name: "", hp: "", qty: 1, rate: 0 });
+      renderPayrollBoronganRows();
+      recalcPayrollPreview();
+    }
+
+    function removePayrollBoronganRow(idx) {
+      if (idx < 0 || idx >= payrollDraftBorongan.length) return;
+      payrollDraftBorongan.splice(idx, 1);
+      renderPayrollBoronganRows();
+      recalcPayrollPreview();
+    }
+
+    function updatePayrollBoronganField(idx, field, value) {
+      if (!payrollDraftBorongan[idx]) return;
+      if (field === "qty") {
+        payrollDraftBorongan[idx].qty = Math.max(0, parseDecimalInput(value) || 0);
+      } else if (field === "rate") {
+        payrollDraftBorongan[idx].rate = Math.max(0, Number(value) || 0);
+      } else {
+        payrollDraftBorongan[idx][field] = String(value || "");
+      }
+      const subEl = document.getElementById("payBorSub_" + idx);
+      if (subEl) {
+        const sub = Math.round((Number(payrollDraftBorongan[idx].qty) || 0) * (Number(payrollDraftBorongan[idx].rate) || 0));
+        subEl.textContent = sub.toLocaleString("id-ID");
+      }
+      const badge = document.getElementById("payBorTotalBadge");
+      if (badge) badge.textContent = formatRupiah(computePayrollBoronganTotal(payrollDraftBorongan));
+      recalcPayrollPreview();
+    }
 
     function editEmployeeById(empId) {
       const emp = (state.employees || []).find(function (e) { return e.id === empId; });
@@ -5258,6 +5350,11 @@ END $$;`;
       const p = (state.payrolls || []).find(function (x) { return x.id === payId; });
       if (!p) return;
       editingPayrollId = p.id;
+      payrollDraftBorongan = Array.isArray(p.boronganItems)
+        ? p.boronganItems.map(function (it) {
+            return { name: String(it.name || ""), hp: String(it.hp || ""), qty: Number(it.qty) || 0, rate: Math.round(Number(it.rate) || 0) };
+          })
+        : [];
       renderApp();
       setTimeout(function () {
         recalcPayrollPreview();
@@ -5271,6 +5368,7 @@ END $$;`;
 
     function cancelEditPayroll() {
       editingPayrollId = null;
+      payrollDraftBorongan = [];
       renderApp();
     }
 
@@ -5279,7 +5377,7 @@ END $$;`;
       if (!p) return;
       if (!confirm("Hapus slip gaji " + p.employeeName + " periode " + p.period + " (" + formatRupiah(p.netPay) + ")? Jurnal beban gaji terkait juga akan terhapus.")) return;
       state.payrolls = (state.payrolls || []).filter(function (x) { return x.id !== payId; });
-      if (editingPayrollId === payId) editingPayrollId = null;
+      if (editingPayrollId === payId) { editingPayrollId = null; payrollDraftBorongan = []; }
       persistLocalState({ immediateCloud: true });
       try {
         const client = typeof getSupabaseClient === "function" ? getSupabaseClient() : null;
@@ -5307,10 +5405,12 @@ END $$;`;
       const adjAmount = Math.round(Number(p.adjAmount) || 0);
       const otHours = Number(p.otHours) || 0;
       const pocketMoney = Math.round(Number(p.pocketMoney) || 0);
+      const boronganItems = Array.isArray(p.boronganItems) ? p.boronganItems : [];
+      const boronganTotal = Math.round(Number(p.boronganTotal !== undefined ? p.boronganTotal : computePayrollBoronganTotal(boronganItems)) || 0);
       const baseTotal = Math.round(Number(p.baseTotal !== undefined ? p.baseTotal : (gross - overtime)) || 0);
       const allowance = typeof p.allowance === "number"
         ? Math.round(p.allowance)
-        : Math.max(0, gross - baseTotal - adjAmount - pocketMoney - overtime);
+        : Math.max(0, gross - baseTotal - adjAmount - pocketMoney - boronganTotal - overtime);
       const deduction = Math.round(Number(p.deduction) || 0);
       const pph21 = Math.round(Number(p.pph21) || 0);
       const totalPotongan = deduction + pph21;
@@ -5399,6 +5499,17 @@ END $$;`;
                   '<td style="padding:7px 10px;border:1px solid #e2e8f0;"></td>' +
                 '</tr>'
               ) : '') +
+              (boronganItems.length > 0
+                ? boronganItems.map(function (it) {
+                    const sub = Math.round((Number(it.qty) || 0) * (Number(it.rate) || 0));
+                    return '<tr>' +
+                      '<td style="padding:7px 10px;border:1px solid #e2e8f0;">Borongan ' + escapeHtml(formatBoronganRowLabel(it)) + '</td>' +
+                      '<td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:right;font-weight:700;">' + formatRupiah(sub) + '</td>' +
+                      '<td style="padding:7px 10px;border:1px solid #e2e8f0;"></td>' +
+                      '<td style="padding:7px 10px;border:1px solid #e2e8f0;"></td>' +
+                    '</tr>';
+                  }).join("")
+                : '') +
               '<tr style="background:#f8fafc;font-weight:900;">' +
                 '<td style="padding:8px 10px;border:1px solid #cbd5e1;">TOTAL GAJI BRUTO</td>' +
                 '<td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:right;">' + formatRupiah(gross) + '</td>' +
@@ -5454,9 +5565,11 @@ END $$;`;
         const otHours = Number(p.otHours) || 0;
         const overtime = Math.round(Number(p.overtime) || 0);
         const pocketMoney = Math.round(Number(p.pocketMoney) || 0);
+        const boronganItems = Array.isArray(p.boronganItems) ? p.boronganItems : [];
+        const boronganTotal = Math.round(Number(p.boronganTotal !== undefined ? p.boronganTotal : computePayrollBoronganTotal(boronganItems)) || 0);
         const allowance = typeof p.allowance === "number"
           ? Math.round(p.allowance)
-          : Math.max(0, Math.round(Number(p.grossPay) || 0) - Math.round(Number(p.baseTotal) || 0) - adjAmount - pocketMoney - overtime);
+          : Math.max(0, Math.round(Number(p.grossPay) || 0) - Math.round(Number(p.baseTotal) || 0) - adjAmount - pocketMoney - boronganTotal - overtime);
         const baseTotal = Math.round(Number(p.baseTotal) || 0);
         const deduction = Math.round(Number(p.deduction) || 0);
         const pph21 = Math.round(Number(p.pph21) || 0);
@@ -5472,6 +5585,10 @@ END $$;`;
         if (allowance > 0) lines.push('<tr><td style="padding:1px 0;">Tunjangan Tetap</td><td style="padding:1px 0;text-align:right;font-weight:700;">' + formatRupiah(allowance) + '</td></tr>');
         if (pocketMoney > 0) lines.push('<tr><td style="padding:1px 0;">Uang Saku</td><td style="padding:1px 0;text-align:right;font-weight:700;">' + formatRupiah(pocketMoney) + '</td></tr>');
         if (otHours > 0 || overtime > 0) lines.push('<tr><td style="padding:1px 0;">Lembur' + (otHours > 0 ? ' (' + escapeHtml(formatQtyDecimal(otHours)) + 'j)' : '') + '</td><td style="padding:1px 0;text-align:right;font-weight:700;">' + formatRupiah(overtime) + '</td></tr>');
+        boronganItems.forEach(function (it) {
+          const sub = Math.round((Number(it.qty) || 0) * (Number(it.rate) || 0));
+          lines.push('<tr><td style="padding:1px 0;">Bor. ' + escapeHtml(formatBoronganRowLabel(it)) + '</td><td style="padding:1px 0;text-align:right;font-weight:700;">' + formatRupiah(sub) + '</td></tr>');
+        });
         if (deduction > 0) lines.push('<tr><td style="padding:1px 0;color:#b91c1c;">Pot. Bon</td><td style="padding:1px 0;text-align:right;font-weight:700;color:#b91c1c;">-' + formatRupiah(deduction) + '</td></tr>');
         if (pph21 > 0) lines.push('<tr><td style="padding:1px 0;color:#b91c1c;">PPh 21</td><td style="padding:1px 0;text-align:right;font-weight:700;color:#b91c1c;">-' + formatRupiah(pph21) + '</td></tr>');
 
@@ -5631,6 +5748,7 @@ END $$;`;
       const adjHours = parseDecimalInput(opts.adjHours) || 0;
       const otHours = Math.max(0, parseDecimalInput(opts.otHours) || 0);
       const pocketMoney = Math.max(0, Math.round(Number(opts.pocketMoney) || 0));
+      const boronganTotal = Math.max(0, Math.round(Number(opts.boronganTotal) || 0));
       const allowance = Math.max(0, Math.round(Number(opts.allowance) || 0));
       const deduction = Math.max(0, Math.round(Number(opts.deduction) || 0));
       const pph21 = Math.max(0, Math.round(Number(opts.pph21) || 0));
@@ -5642,9 +5760,9 @@ END $$;`;
       const manualOt = Math.max(0, Math.round(Number(opts.manualOvertime) || 0));
       const overtime = opts.useAutoOt ? autoOtAmount : manualOt;
 
-      const gross = Math.max(0, baseTotal + adjAmount + allowance + pocketMoney + overtime);
+      const gross = Math.max(0, baseTotal + adjAmount + allowance + pocketMoney + boronganTotal + overtime);
       const net = Math.max(0, gross - deduction - pph21);
-      return { baseTotal, effDaily, adjAmount, autoOtAmount, overtime, pocketMoney, allowance, gross, deduction, pph21, net };
+      return { baseTotal, effDaily, adjAmount, autoOtAmount, overtime, pocketMoney, boronganTotal, allowance, gross, deduction, pph21, net };
     }
 
     function recalcPayrollPreview(changedSource) {
@@ -5663,10 +5781,11 @@ END $$;`;
       const pph21 = Number((document.getElementById("payPph21") || {}).value) || 0;
       const allowance = emp ? (Number(emp.allowance) || 0) : 0;
 
+      const boronganTotal = computePayrollBoronganTotal(payrollDraftBorongan);
       const c = computeMjtPayrollComponents({
         rateVal: rateVal, workDays: workDays, calcMode: calcMode,
         adjHours: adjHours, otHours: otHours, useAutoOt: shouldAutoOt,
-        manualOvertime: manualOt, pocketMoney: pocketMoney,
+        manualOvertime: manualOt, pocketMoney: pocketMoney, boronganTotal: boronganTotal,
         allowance: allowance, deduction: deduction, pph21: pph21
       });
       if (otInputEl && shouldAutoOt) otInputEl.value = String(c.overtime);
@@ -5681,6 +5800,7 @@ END $$;`;
       if (adjHours !== 0) extraParts.push('&plusmn;Jam (' + formatQtyDecimal(adjHours) + 'j): <strong>' + (c.adjAmount >= 0 ? '+' : '') + formatRupiah(c.adjAmount) + '</strong>');
       if (otHours > 0 || c.overtime > 0) extraParts.push('Lembur' + (otHours > 0 ? ' (' + formatQtyDecimal(otHours) + 'j &times;1,25)' : '') + ': <strong>' + formatRupiah(c.overtime) + '</strong>');
       if (pocketMoney > 0) extraParts.push('Uang Saku: <strong>' + formatRupiah(pocketMoney) + '</strong>');
+      if (boronganTotal > 0) extraParts.push('Borongan: <strong>' + formatRupiah(boronganTotal) + '</strong>');
       if (allowance > 0) extraParts.push('Tunj.: <strong>' + formatRupiah(allowance) + '</strong>');
 
       const box = document.getElementById("payrollCalcPreview");
@@ -5765,11 +5885,13 @@ END $$;`;
       const emp = (state.employees || []).find(function (e) { return e.id === empId; });
       if (!emp) return;
 
+      const cleanBorongan = cleanPayrollBoronganItems(payrollDraftBorongan);
+      const boronganTotal = computePayrollBoronganTotal(cleanBorongan);
       const c = computeMjtPayrollComponents({
         rateVal: rateVal, workDays: workDays, calcMode: calcMode,
         adjHours: adjHours, otHours: otHours,
         useAutoOt: (otHours > 0 && overtimeVal <= 0),
-        manualOvertime: overtimeVal, pocketMoney: pocketMoney,
+        manualOvertime: overtimeVal, pocketMoney: pocketMoney, boronganTotal: boronganTotal,
         allowance: Number(emp.allowance) || 0, deduction: deduction, pph21: pph21
       });
       if (editingPayrollId) {
@@ -5789,6 +5911,8 @@ END $$;`;
           existingPay.adjAmount = c.adjAmount;
           existingPay.otHours = otHours;
           existingPay.pocketMoney = c.pocketMoney;
+          existingPay.boronganItems = cleanBorongan;
+          existingPay.boronganTotal = c.boronganTotal;
           existingPay.allowance = c.allowance;
           existingPay.baseTotal = c.baseTotal;
           existingPay.overtime = c.overtime;
@@ -5797,6 +5921,7 @@ END $$;`;
           existingPay.pph21 = c.pph21;
           existingPay.netPay = c.net;
           editingPayrollId = null;
+          payrollDraftBorongan = [];
           persistLocalState({ immediateCloud: true });
           showToast("Slip gaji " + emp.name + " (" + formatRupiah(c.net) + ") berhasil diperbarui.");
           renderApp();
@@ -5821,6 +5946,8 @@ END $$;`;
         adjAmount: c.adjAmount,
         otHours: otHours,
         pocketMoney: c.pocketMoney,
+        boronganItems: cleanBorongan,
+        boronganTotal: c.boronganTotal,
         allowance: c.allowance,
         baseTotal: c.baseTotal,
         overtime: c.overtime,
@@ -5829,6 +5956,7 @@ END $$;`;
         pph21: c.pph21,
         netPay: c.net
       });
+      payrollDraftBorongan = [];
       persistLocalState({ immediateCloud: true });
       showToast("Slip gaji " + emp.name + " (" + formatRupiah(c.net) + ") diproses & dijurnal.");
       renderApp();
@@ -8869,6 +8997,20 @@ END $$;`;
               '<div class="grid grid-cols-3 gap-2"><div><label class="block font-bold mb-1">Mode Hitung</label><select id="payCalcMode" onchange="recalcPayrollPreview(\'hours\')" class="w-full rounded-xl border border-slate-300 px-2 py-2 bg-white"><option value="full"' + ((!editingPay || editingPay.calcMode === "full") ? ' selected' : '') + '>Pokok Penuh</option><option value="divide"' + ((editingPay && editingPay.calcMode === "divide") ? ' selected' : '') + '>Gaji ÷ Hari</option><option value="multiply"' + ((editingPay && editingPay.calcMode === "multiply") ? ' selected' : '') + '>Upah × Hari</option></select></div><div><label class="block font-bold mb-1">Nominal (Rp)</label><input id="payDailyRate" type="number" value="' + defaultRate + '" oninput="recalcPayrollPreview(\'hours\')" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-bold" /></div><div><label class="block font-bold mb-1">Hari Kerja</label><input id="payWorkDays" type="number" step="0.5" value="' + escapeHtml(editingPay ? String(Number(editingPay.workDays) || 1) : "1") + '" oninput="recalcPayrollPreview(\'hours\')" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-bold" /></div></div>' +
               '<div class="grid grid-cols-3 gap-2 bg-emerald-50/60 border border-emerald-200 rounded-xl p-2"><div><label class="block font-bold text-emerald-900 mb-1">&plusmn; Jam (8j/hr)</label><input id="payAdjHours" type="number" step="0.5" placeholder="0 (bisa -)" value="' + escapeHtml(editingPay ? String(Number(editingPay.adjHours) || 0) : "0") + '" oninput="recalcPayrollPreview(\'hours\')" class="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-bold" /></div><div><label class="block font-bold text-emerald-900 mb-1">Lembur (&times;1,25/j)</label><input id="payOvertimeHours" type="number" step="0.5" min="0" placeholder="0 jam" value="' + escapeHtml(editingPay ? String(Number(editingPay.otHours) || 0) : "0") + '" oninput="recalcPayrollPreview(\'hours\')" class="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-bold" /></div><div><label class="block font-bold text-emerald-900 mb-1">Uang Saku (Rp)</label><input id="payPocketMoney" type="number" min="0" value="' + escapeHtml(editingPay ? String(Number(editingPay.pocketMoney) || 0) : "0") + '" oninput="recalcPayrollPreview(\'hours\')" class="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5" /></div></div>' +
               '<div class="grid grid-cols-3 gap-2"><div><label class="block font-bold mb-1">Lembur (Rp)</label><input id="payOvertime" type="number" value="' + escapeHtml(String(editingPayOvertime)) + '" oninput="recalcPayrollPreview(\'manualOt\')" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div><div><div class="flex items-center justify-between mb-1"><label class="font-bold">Pot. Kasbon</label><button type="button" onclick="applyUnpaidKasbonToPayrollForm()" class="text-[9px] font-extrabold text-amber-700 hover:text-amber-800 underline cursor-pointer">Tarik Bon</button></div><input id="payDeduction" type="number" value="' + escapeHtml(editingPay ? String(Number(editingPay.deduction) || 0) : "0") + '" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div><div><label class="block font-bold mb-1">PPh 21 (Rp)</label><input id="payPph21" type="number" value="' + escapeHtml(editingPay ? String(Number(editingPay.pph21) || 0) : "0") + '" oninput="recalcPayrollPreview()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2" /></div></div>' +
+              '<div class="rounded-xl bg-sky-50/70 border border-sky-200 p-2.5 space-y-2">' +
+                '<div class="flex flex-wrap items-center justify-between gap-2">' +
+                  '<div class="text-[11px] font-extrabold text-sky-900">Borongan Bongkar / Lak / Motor (Opsional)</div>' +
+                  '<div class="flex items-center gap-2">' +
+                    '<span id="payBorTotalBadge" class="px-2 py-0.5 rounded-full bg-white border border-sky-200 text-[10px] font-black text-sky-800">' + formatRupiah(computePayrollBoronganTotal(payrollDraftBorongan)) + '</span>' +
+                    '<button type="button" onclick="addPayrollBoronganRow()" class="px-2 py-0.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-[10px] font-bold cursor-pointer">+ Tambah</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-12 gap-1.5 text-[9px] font-bold uppercase text-sky-700 px-0.5">' +
+                  '<div class="col-span-4">Nama / Pekerjaan</div><div class="col-span-2 text-center">Motor (HP)</div><div class="col-span-1 text-center">Qty</div><div class="col-span-3 text-right">Tarif/Unit (Rp)</div><div class="col-span-2 text-right">Subtotal</div>' +
+                '</div>' +
+                '<datalist id="payBorPresetList"><option value="hokkan"></option><option value="Mmi"></option><option value="Tjakrindo"></option><option value="bongkar + lak"></option><option value="Kepuh"></option><option value="corin +lak"></option><option value="Iop + bongkr,lak"></option></datalist>' +
+                '<div id="payrollBoronganList" class="space-y-1.5">' + buildPayrollBoronganRowsHtml() + '</div>' +
+              '</div>' +
               '<div id="payrollCalcPreview" class="rounded-xl bg-slate-100 px-3 py-2 text-[11px] text-slate-700">Preview slip gaji otomatis...</div>' +
               '<div class="flex items-center gap-2">' +
                 '<button type="submit" class="flex-1 py-2.5 rounded-xl ' + (editingPay ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-700 hover:bg-emerald-800') + ' text-white font-extrabold cursor-pointer">' + (editingPay ? 'Update Slip Gaji &amp; Jurnal' : 'Proses Slip Gaji &amp; Jurnal') + '</button>' +
