@@ -10621,6 +10621,41 @@ END $$;`;
       renderApp();
     }
 
+    function openQuotationWoInRewinding(qId) {
+      const q = (state.quotations || []).find(function (x) { return x.id === qId; });
+      if (!q) return;
+      if (!Array.isArray(state.workOrders)) state.workOrders = [];
+      let woNo = String(q.convertedWoNo || "").trim();
+      if (!woNo) {
+        convertQuotationToWorkOrder(qId);
+        return;
+      }
+      const existing = state.workOrders.find(function (w) {
+        return w && String(w.woNo || "").trim().toLowerCase() === woNo.toLowerCase();
+      });
+      if (!existing) {
+        const unitSpec = (q.items && q.items[0] ? q.items[0].desc : "") || q.subject || ("Pekerjaan sesuai " + q.no);
+        state.workOrders.unshift({
+          id: "WO-" + Date.now(),
+          woNo: woNo,
+          dateIn: q.date || todayISO(),
+          customerId: q.customerId || "",
+          customerName: q.customerName,
+          unitSpec: unitSpec,
+          salesName: q.salesName || "-",
+          stepIndex: 0,
+          status: "Proses Workshop",
+          estValue: Number(q.dpp) || 0
+        });
+        persistLocalState({ immediateCloud: true });
+      }
+      if (typeof rewindingActiveTab !== "undefined") rewindingActiveTab = "orders";
+      switchMenu("rewinding");
+      setTimeout(function () { if (typeof syncErpWorkOrdersToRewindingFrame === "function") syncErpWorkOrdersToRewindingFrame(); }, 350);
+      setTimeout(function () { if (typeof syncErpWorkOrdersToRewindingFrame === "function") syncErpWorkOrdersToRewindingFrame(); }, 1000);
+      showToast("Membuka " + woNo + " di SPK / Order Workshop.");
+    }
+
     function formatRpDot(n) {
       const val = Math.round(Number(n) || 0);
       return "Rp. " + val.toLocaleString("id-ID");
@@ -10875,7 +10910,7 @@ END $$;`;
             '<td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1">' +
               '<button type="button" onclick="createInvoiceFromQuotationById(\'' + escapeHtml(q.id) + '\')" class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer">→ Invoice</button>' +
               '<button type="button" onclick="printQuotationById(\'' + escapeHtml(q.id) + '\')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-700 text-white text-[11px] font-bold cursor-pointer">Cetak</button>' +
-              (!q.convertedWoNo ? '<button type="button" onclick="convertQuotationToWorkOrder(\'' + escapeHtml(q.id) + '\')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">Jadikan WO</button>' : '') +
+              (!q.convertedWoNo ? '<button type="button" onclick="convertQuotationToWorkOrder(\'' + escapeHtml(q.id) + '\')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">Jadikan WO</button>' : '<button type="button" onclick="openQuotationWoInRewinding(\'' + escapeHtml(q.id) + '\')" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold cursor-pointer">→ SPK</button>') +
               '<button type="button" onclick="editQuotationById(\'' + escapeHtml(q.id) + '\')" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-bold cursor-pointer">Edit</button>' +
               '<button type="button" onclick="deleteQuotationById(\'' + escapeHtml(q.id) + '\')" class="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer">Hapus</button>' +
             '</td>' +
