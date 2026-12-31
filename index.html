@@ -12260,6 +12260,26 @@ END $$;`;
         return;
       }
 
+      // Jangan reload iframe Manajemen Rewinding saat Supabase Realtime / status berubah
+      // supaya layar tidak berkedip atau kembali sebentar ke tampilan awal dashboard.
+      const existingRewindFrame = document.getElementById("rewindingFrame");
+      if (
+        activeMenu === "rewinding" &&
+        existingRewindFrame &&
+        !window.__mjtForceRewindReload &&
+        window.__mjtLastMobileSidebarState === isMobileSidebarOpen &&
+        window.__mjtLastRewindGroupExpanded === rewindingGroupExpanded
+      ) {
+        if (typeof updateRewindingSubmenuHighlight === "function") updateRewindingSubmenuHighlight();
+        if (typeof syncCustomersToRewindingFrame === "function") syncCustomersToRewindingFrame();
+        if (typeof syncTechniciansToRewindingFrame === "function") syncTechniciansToRewindingFrame();
+        if (typeof syncErpWorkOrdersToRewindingFrame === "function") syncErpWorkOrdersToRewindingFrame();
+        return;
+      }
+      window.__mjtForceRewindReload = false;
+      window.__mjtLastMobileSidebarState = isMobileSidebarOpen;
+      window.__mjtLastRewindGroupExpanded = rewindingGroupExpanded;
+
       const allowedMenus = Array.isArray(currentUser.allowedMenus) && currentUser.allowedMenus.length > 0
         ? currentUser.allowedMenus
         : ALL_MENUS.map(function (m) { return m.id; });
